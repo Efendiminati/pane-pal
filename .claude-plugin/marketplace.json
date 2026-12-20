@@ -1,0 +1,12 @@
+{
+  "name": "pane-pal",
+  "owner": {
+    "name": "Efendiminati"
+  },
+  "plugins": [
+    {
+      "name": "pane-pal",
+      "source": "./"
+    }
+  ]
+}
