@@ -1,29 +1,18 @@
 import { expect, test } from 'claude-code/testing'
 
-const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
-const PANE = {
-  plugin: 'pane-pal',
-  component: 'Pane',
-  requestId: 'pane-pal',
-  props: { title: 'Companion', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} },
-} as const
-
-test('the pane shows the avatar and follows tool calls', async ($, on) => {
+test('the state file follows the session', async ($, on) => {
+  const writes: string[] = []
   on('command.register', () => ({ value: { command: 'companion' } }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('fs.read', () => ({ value: { base64: PNG } }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+  on('process.spawn', async function* () { return { value: { code: 0, signal: null } } })
+  on('fs.write', (_, e) => { writes.push(e.text); return { value: undefined } })
   on('clock.every', () => ({ value: undefined }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('tool.call', () => ({ result: {} }))
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  let ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await ui.find({ type: 'Image' })).toBeDefined()
-  expect((await ui.find({ type: 'Text', text: /waiting/ }))?.text).toBe('waiting on you…')
-  await ui.unmount()
-
+  expect(writes.some(w => w.includes('"state":"idle"'))).toBe(true)
   await $.tool.call({ tool: 'Bash', command: 'ls' })
-  ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /thinking/ }))?.text).toBe('thinking')
-  await ui.unmount()
+  expect(writes.some(w => w.includes('"state":"working"'))).toBe(true)
+  expect(writes.at(-1)).toContain('"state":"thinking"')
 })
