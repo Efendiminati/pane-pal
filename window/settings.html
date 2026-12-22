@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>pane-pal settings</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0;padding:16px 20px;background:#17171c;color:#ececf1;font:14px/1.4 "Segoe UI",sans-serif}
+h2{font-size:13px;color:#a3a3b2;margin:18px 0 4px;font-weight:600}h2:first-child{margin-top:0}
+label{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:34px}
+input[type=range],select{width:170px}input,button,select{accent-color:#8f7bff;font:inherit}
+p{margin:2px 0 6px;color:#a3a3b2;font-size:12px}#note{color:#ffb86b}
+footer{display:flex;gap:8px;margin-top:18px}button{flex:1;padding:7px}
+</style></head><body>
+<h2>Window</h2>
+<label>Attach to the Claude window<input type="checkbox" id="dock"></label>
+<label>Always on top (when not attached)<input type="checkbox" id="on_top"></label>
+<label>Lock position<input type="checkbox" id="locked"></label>
+<label>Size<input type="range" id="scale" min="50" max="250" step="5"></label>
+<label>Opacity<input type="range" id="opacity" min="20" max="100" step="5"></label>
+<label>Background<select id="background"><option value="transparent">Transparent</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
+<h2>Voice</h2>
+<label>Read replies aloud<input type="checkbox" id="speak"></label>
+<label>Installed voice<select id="voice"><option value="">Match the language</option></select></label>
+<label>Use Microsoft online voices<input type="checkbox" id="online"></label>
+<p id="online_hint">Better voices, Turkish included. Sends the text of each reply to Microsoft.</p>
+<label>Volume<input type="range" id="volume" min="0" max="100" step="5"></label>
+<label>Speed<input type="range" id="rate" min="50" max="200" step="10"></label>
+<p id="note" role="status"></p>
+<footer><button id="reset">Reset place and size</button><button id="close">Close pane-pal</button></footer>
+<script>
+const byId = id => document.getElementById(id);
+const fields = [...document.querySelectorAll('input,select')];
+let wantedVoice = '';
+function listVoices() {
+  const select = byId('voice');
+  while (select.options.length > 1) select.remove(1);
+  for (const v of speechSynthesis.getVoices()) select.add(new Option(`${v.name} (${v.lang})`, v.name));
+  select.value = wantedVoice;
+}
+async function refresh() {
+  const s = JSON.parse(await pywebview.api.settings());
+  for (const f of fields) {
+    if (f === document.activeElement && f.type !== 'checkbox') continue;
+    if (f.type === 'checkbox') f.checked = s[f.id]; else f.value = s[f.id];
+  }
+  wantedVoice = s.voice;
+  byId('online').disabled = !s.online_ready && !s.online;
+  if (!s.online_ready) byId('online_hint').textContent = 'Needs one package: python -m pip install edge-tts. Sends the text of each reply to Microsoft.';
+  byId('note').textContent = s.note;
+}
+for (const f of fields) f.addEventListener(f.type === 'range' ? 'input' : 'change', () => {
+  if (f.id === 'voice') wantedVoice = f.value;
+  pywebview.api.set(f.id, f.type === 'checkbox' ? f.checked : f.value);
+});
+byId('reset').onclick = () => pywebview.api.reset_place().then(refresh);
+byId('close').onclick = () => pywebview.api.close();
+speechSynthesis.onvoiceschanged = listVoices;
+window.addEventListener('pywebviewready', async () => { await refresh(); listVoices(); setInterval(refresh, 1000); });
+</script></body></html>
