@@ -8,7 +8,7 @@ export const EMPTY: Cell = { glyph: ' ', color: OWN }
 export function pack({ cells }: Grid): string {
   const words = new Uint32Array(cells.length * 3)
   cells.forEach((cell, i) => words.set([cell.glyph.codePointAt(0)!, cell.color, cell.back ?? OWN], i * 3))
-  return new Uint8Array(words.buffer).toBase64()
+  return (new Uint8Array(words.buffer) as Uint8Array & { toBase64(): string }).toBase64()
 }
 
 /** The top middle part that fits, so a small pane still shows a face. */

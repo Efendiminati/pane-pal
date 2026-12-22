@@ -3,6 +3,7 @@
   "owner": {
     "name": "Efendiminati"
   },
+  "description": "pane-pal, a 3D anime companion for Claude Code",
   "plugins": [
     {
       "name": "pane-pal",

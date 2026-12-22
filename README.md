@@ -1,6 +1,12 @@
 # pane-pal
 
-A little 3D anime companion who sits on the Claude window with a see-through background, acts out what Claude Code is doing and reads its replies aloud.
+A little 3D anime companion for [Claude Code](https://code.claude.com). She sits on the Claude window with a see-through background, acts out what Claude is doing and reads its replies aloud. In a terminal you get Claude's little creature, or her drawn with text characters.
+
+<!-- Preview clip: save it as docs/preview.gif (under 5 MiB), then replace this comment with: ![pane-pal thinking, typing and reading a reply](docs/preview.gif) -->
+
+```
+/plugin install pane-pal --marketplace Efendiminati/pane-pal
+```
 
 | Claude is… | She… |
 |---|---|
@@ -97,6 +103,17 @@ Mods have no DOM or WebGL, so the avatar runs in its own window: `window/main.py
 ```
 npx esbuild viewer-src/main.js --bundle --format=iife --minify --outfile=window/viewer.js
 ```
+
+## What it runs, stores and sends
+
+- **Runs:** `pythonw window/main.py`, the avatar window, at session start in the desktop app. In a terminal, only if you pick `/companion window` (the choice is remembered); the characters start no process.
+- **Stores:** the current state and the last reply in `state.json`, plus your settings and any avatars or animations you add, all in the plugin's data folder on your computer.
+- **Sends to Claude:** with "A short retelling" on (the default), long replies go to Claude Haiku through Claude Code, on your own plan.
+- **Sends to Microsoft:** the text it reads aloud, only if you install `edge-tts` and turn on "Use Microsoft online voices".
+- **Ollama:** when used, only the copy on your own computer (`127.0.0.1:11434`).
+- **Local ports:** the window listens on `127.0.0.1` only, to serve its own files and to keep a single window open.
+
+It has no analytics and never blocks a tool call.
 
 ## Credits
 
