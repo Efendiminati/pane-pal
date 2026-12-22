@@ -1,11 +1,31 @@
 import type { EngineInterface, Register } from 'claude-code'
 
+import { type Grid, pack, type Pose } from './cells'
+import { freeColumns, tableColumns } from './chat'
+import { creature } from './creature'
+import { girl, type Girl } from './girl'
+
 // pane-pal: launches a small always-on-top window (window/main.py, pywebview + WebView2) that runs
 // a live three.js VRM avatar, and tells it what Claude is doing, and what it answered, through a
-// state file it polls.
+// state file it polls. In a terminal it can draw her, or Claude's creature, out of characters instead.
 type Mood = 'idle' | 'thinking' | 'working' | 'speaking'
 const SPEAK_MS = 3500
 const READING = new Set(['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'ToolSearch', 'Skill', 'LS'])
+
+const PROMPT_ROWS = 5 // the prompt with its rules and footer, which she stands on
+const PALS = ['creature', 'girl', 'window', 'off'] as const
+type Pal = (typeof PALS)[number]
+// The rows of the chat that wrap before they reach her, unless the chat is set to run through her.
+const CHAT = ['UserMessage', 'AssistantMessage', 'ToolUse', 'ToolResult', 'ToolGroup', 'ToolProgress', 'CommandOutput', 'Spinner', 'TurnDuration', 'InfoNotice'] as const
+const FRAME_MS = 125
+const SLEEP_AFTER_MS = 3 * 60_000
+
+let isTerminal = false
+let pal: Pal = 'creature' // what a terminal session shows
+let isThrough = false // the chat runs through her instead of beside her
+let girlFrames: Girl | null = null
+let tick = 0
+let shown: { requestId: string; columns: number; rows: number; cells: string } | null = null // the picture on screen
 
 let statePath = ''
 let mood: Mood = 'idle'
@@ -100,25 +120,115 @@ function launchWindow($: EngineInterface): void {
   })()
 }
 
+function poseNow(): Pose {
+  const now = Date.now()
+  if (reaction && now - reaction.ts < reaction.ms && (reaction.name === 'sad' || reaction.name === 'happy')) return reaction.name
+  if (mood === 'speaking' && (say?.emotion === 'happy' || say?.emotion === 'sad')) return say.emotion
+  return mood === 'idle' && now - moodSince > SLEEP_AFTER_MS ? 'sleep' : mood
+}
+
+function picture(room: { columns: number; rows: number }): Grid | null {
+  if (pal === 'creature') return creature(poseNow(), tick)
+  return pal === 'girl' && girlFrames ? girl(girlFrames, poseNow(), tick, room) : null
+}
+
+/** The columns the chat leaves free for her. */
+function herColumns(columns: number, isFullscreen: boolean | undefined): number {
+  return pal === 'girl' && !isThrough && isFullscreen === true && girlFrames ? freeColumns(columns, girlFrames.columns) : 0
+}
+
+async function showPal($: EngineInterface, next: Pal): Promise<void> {
+  pal = next
+  shown = null
+  if (next === 'girl') {
+    girlFrames ??= JSON.parse(await $.fs.read(`${$.plugin.root}/ascii/girl.json`)) as Girl
+  }
+  if (next === 'window') launchWindow($)
+  $.ui.invalidate('ui.render')
+}
+
+/** Repaints the picture in place when it has moved. */
+function animate($: EngineInterface): void {
+  tick++
+  const grid = shown && picture(shown)
+  if (!shown || !grid) return
+  const cells = pack(grid)
+  if (cells === shown.cells) return
+  shown.cells = cells
+  void $.ui.blit({ requestId: shown.requestId, key: 'pal', cells }).catch(() => {}) // not on screen right now
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
-    await $.command.register({ name: 'companion', description: 'Open the pane-pal avatar window (right-click her for settings)' })
+    await $.command.register({ name: 'companion', description: 'Open the pane-pal avatar. In a terminal: creature, girl, girl through, window or off' })
     const env = await $.process.hookEnv()
     statePath = `${env.CLAUDE_PLUGIN_DATA}/state.json`
     mood = 'idle'
     moodSince = Date.now()
     await writeState($)
-    launchWindow($)
+    isTerminal = e.surface === 'terminal'
+    if (isTerminal) {
+      const saved = await $.store.get('pal')
+      isThrough = (await $.store.get('through')) === true
+      await showPal($, PALS.find(p => p === saved) ?? 'creature').catch(err => $.ui.log(`pane-pal: ${String(err)}`, { to: 'debug' }))
+      $.clock.every(FRAME_MS, () => animate($))
+    } else launchWindow($)
     $.clock.every(1000, () => {
       if (mood === 'speaking' && Date.now() - moodSince > SPEAK_MS) setMood($, 'idle')
     })
     return started
   })
 
-  on('command.run', { command: 'companion' }, async $ => {
+  on('command.run', { command: 'companion' }, async ($, e) => {
+    if (isTerminal) {
+      const [name = '', look = ''] = e.args.trim().toLowerCase().split(/\s+/)
+      const next = name === '' ? pal : PALS.find(p => p === name)
+      const isLook = look === '' || (next === 'girl' && (look === 'through' || look === 'beside'))
+      if (!next || !isLook) return { text: `pane-pal: pick one of ${PALS.join(', ')}. For the girl also: girl beside, girl through.` }
+      if (look !== '') {
+        isThrough = look === 'through'
+        await $.store.set('through', isThrough)
+      }
+      await $.store.set('pal', next)
+      await showPal($, next)
+      const how = next !== 'girl' ? '' : isThrough ? ', the chat runs through her (/companion girl beside keeps it off her)' : ', the chat stays beside her (/companion girl through lets it run through her)'
+      return { text: `pane-pal: ${next}${how}. Change it with /companion ${PALS.filter(p => p !== next).join(', ')}.` }
+    }
     launchWindow($)
     return { text: 'pane-pal window opened (it may already have been open). Right-click her for settings.' }
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
+    const isHere = pal === 'creature' || (pal === 'girl' && e.viewport?.isFullscreen !== true)
+    const grid = e.surface === 'terminal' && isHere && !e.props.hasSurvey && e.props.maxRows >= 6 ? picture({ columns: e.props.bodyColumns, rows: e.props.maxRows }) : null
+    if (!grid || e.surface !== 'terminal' || e.props.bodyColumns < grid.columns) return next(e)
+    const { Raster } = $.ui.resolve(e)
+    shown = { requestId: e.requestId, columns: grid.columns, rows: grid.rows, cells: pack(grid) }
+    return <Raster key="pal" columns={shown.columns} rows={shown.rows} cells={shown.cells} />
+  })
+
+  on('ui.render', { component: CHAT }, async ($, e, next) => {
+    const drawn = await next(e)
+    const free = e.surface === 'terminal' ? herColumns(e.viewport?.columns ?? 0, e.viewport?.isFullscreen) : 0
+    if (free === 0) return drawn
+    // A table too wide for the room left would lose words, so that reply keeps the full width.
+    if (e.component === 'AssistantMessage' && tableColumns(e.props.text) + 4 > (e.viewport?.columns ?? 0) - free) return drawn
+    const { Box } = $.ui.resolve(e)
+    return <Box flexDirection="column" paddingRight={free}>{drawn}</Box>
+  })
+
+  // She stands behind the chat at the bottom right: whatever text does reach her draws over her.
+  on('ui.render', { component: 'Underlay' }, ($, e, next) => {
+    const grid = e.surface === 'terminal' && pal === 'girl' && e.props.rows > PROMPT_ROWS ? picture({ columns: e.props.columns, rows: e.props.rows - PROMPT_ROWS }) : null
+    if (!grid || e.surface !== 'terminal') return next(e)
+    const { Box, Raster } = $.ui.resolve(e)
+    shown = { requestId: e.requestId, columns: grid.columns, rows: grid.rows, cells: pack(grid) }
+    return (
+      <Box position="absolute" right={0} bottom={PROMPT_ROWS}>
+        <Raster key="pal" columns={shown.columns} rows={shown.rows} cells={shown.cells} />
+      </Box>
+    )
   })
 
   on('turn.start', async ($, e, next) => {
