@@ -2,9 +2,7 @@
 
 A little 3D anime companion for [Claude Code](https://code.claude.com). She sits on the Claude window with a see-through background, acts out what Claude is doing and reads its replies aloud. In a terminal you get Claude's little creature, or her drawn with text characters.
 
-![Her terminal version waiting, reading, typing, looking sad and sleeping](docs/preview.gif)
-
-*In the terminal, with `/companion girl`. The desktop app gets her in full 3D, with voice.*
+![Her in the desktop app: waiting, reading, typing, reacting to a failed command and giving a thumbs up](docs/desktop.gif)
 
 ```
 /plugin install pane-pal --marketplace Efendiminati/pane-pal
@@ -45,6 +43,10 @@ Requirements (Windows): Python 3 with `pywebview` (`python -m pip install pywebv
 In the desktop app the window opens by itself at session start. If you close it, `/companion` brings it back. One window serves every open session, and a newer version replaces the one that is open.
 
 ## In the terminal
+
+![Her terminal version waiting, reading, typing, looking sad and sleeping](docs/terminal.gif)
+
+*`/companion girl`*
 
 There she is drawn with text characters instead, and moves with the same moods. `/companion` picks what a terminal session shows, and the choice is remembered:
 
