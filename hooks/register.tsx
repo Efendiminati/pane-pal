@@ -1,11 +1,27 @@
 import type { EngineInterface, Register } from 'claude-code'
 
+import { type Grid, pack, type Pose } from './cells'
+import { creature } from './creature'
+import { girl, type Girl } from './girl'
+
 // pane-pal: launches a small always-on-top window (window/main.py, pywebview + WebView2) that runs
 // a live three.js VRM avatar, and tells it what Claude is doing, and what it answered, through a
-// state file it polls.
+// state file it polls. In a terminal it can draw her, or Claude's creature, out of characters instead.
 type Mood = 'idle' | 'thinking' | 'working' | 'speaking'
 const SPEAK_MS = 3500
 const READING = new Set(['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'ToolSearch', 'Skill', 'LS'])
+
+const PANE = 'pane-pal'
+const PALS = ['creature', 'girl', 'window', 'off'] as const
+type Pal = (typeof PALS)[number]
+const FRAME_MS = 125
+const SLEEP_AFTER_MS = 3 * 60_000
+
+let isTerminal = false
+let pal: Pal = 'creature' // what a terminal session shows
+let girlFrames: Girl | null = null
+let tick = 0
+let shown: { requestId: string; columns: number; rows: number; cells: string } | null = null // the picture on screen
 
 let statePath = ''
 let mood: Mood = 'idle'
@@ -100,25 +116,92 @@ function launchWindow($: EngineInterface): void {
   })()
 }
 
+function poseNow(): Pose {
+  const now = Date.now()
+  if (reaction && now - reaction.ts < reaction.ms && (reaction.name === 'sad' || reaction.name === 'happy')) return reaction.name
+  if (mood === 'speaking' && (say?.emotion === 'happy' || say?.emotion === 'sad')) return say.emotion
+  return mood === 'idle' && now - moodSince > SLEEP_AFTER_MS ? 'sleep' : mood
+}
+
+function picture(room: { columns: number; rows: number }): Grid | null {
+  if (pal === 'creature') return creature(poseNow(), tick)
+  return pal === 'girl' && girlFrames ? girl(girlFrames, poseNow(), tick, room) : null
+}
+
+async function showPal($: EngineInterface, next: Pal): Promise<void> {
+  pal = next
+  shown = null
+  if (next === 'girl') {
+    girlFrames ??= JSON.parse(await $.fs.read(`${$.plugin.root}/ascii/girl.json`)) as Girl
+    await $.ui.open({ id: PANE, title: 'pane-pal', columns: girlFrames.columns + 2, rows: girlFrames.rows + 2 })
+  } else await $.ui.close({ id: PANE })
+  if (next === 'window') launchWindow($)
+  $.ui.invalidate('ui.render')
+}
+
+/** Repaints the picture in place when it has moved. */
+function animate($: EngineInterface): void {
+  tick++
+  const grid = shown && picture(shown)
+  if (!shown || !grid) return
+  const cells = pack(grid)
+  if (cells === shown.cells) return
+  shown.cells = cells
+  void $.ui.blit({ requestId: shown.requestId, key: 'pal', cells }).catch(() => {}) // not on screen right now
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
-    await $.command.register({ name: 'companion', description: 'Open the pane-pal avatar window (right-click her for settings)' })
+    await $.command.register({ name: 'companion', description: 'Open the pane-pal avatar. In a terminal: creature, girl, window or off' })
     const env = await $.process.hookEnv()
     statePath = `${env.CLAUDE_PLUGIN_DATA}/state.json`
     mood = 'idle'
     moodSince = Date.now()
     await writeState($)
-    launchWindow($)
+    isTerminal = e.surface === 'terminal'
+    if (isTerminal) {
+      const saved = await $.store.get('pal')
+      await showPal($, PALS.find(p => p === saved) ?? 'creature').catch(err => $.ui.log(`pane-pal: ${String(err)}`, { to: 'debug' }))
+      $.clock.every(FRAME_MS, () => animate($))
+    } else launchWindow($)
     $.clock.every(1000, () => {
       if (mood === 'speaking' && Date.now() - moodSince > SPEAK_MS) setMood($, 'idle')
     })
     return started
   })
 
-  on('command.run', { command: 'companion' }, async $ => {
+  on('command.run', { command: 'companion' }, async ($, e) => {
+    if (isTerminal) {
+      const wanted = e.args.trim().toLowerCase()
+      const next = wanted === '' ? pal : PALS.find(p => p === wanted)
+      if (!next) return { text: `pane-pal: pick one of ${PALS.join(', ')}.` }
+      await $.store.set('pal', next)
+      await showPal($, next)
+      return { text: `pane-pal: ${next}. Change it with /companion ${PALS.filter(p => p !== next).join(', ')}.` }
+    }
     launchWindow($)
     return { text: 'pane-pal window opened (it may already have been open). Right-click her for settings.' }
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
+    const grid = e.surface === 'terminal' && pal === 'creature' && !e.props.hasSurvey && e.props.maxRows >= 6 ? picture({ columns: e.props.bodyColumns, rows: e.props.maxRows }) : null
+    if (!grid || e.surface !== 'terminal' || e.props.bodyColumns < grid.columns) return next(e)
+    const { Raster } = $.ui.resolve(e)
+    shown = { requestId: e.requestId, columns: grid.columns, rows: grid.rows, cells: pack(grid) }
+    return <Raster key="pal" columns={shown.columns} rows={shown.rows} cells={shown.cells} />
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e, next) => {
+    const grid = picture({ columns: e.props.bodyColumns, rows: Math.max(1, e.props.scroll.bodyRows) })
+    if (!grid || e.surface !== 'terminal') return next(e)
+    const { Box, Raster } = $.ui.resolve(e)
+    shown = { requestId: PANE, columns: grid.columns, rows: grid.rows, cells: pack(grid) }
+    return (
+      <Box flexDirection="column" alignItems="center">
+        <Raster key="pal" columns={shown.columns} rows={shown.rows} cells={shown.cells} />
+      </Box>
+    )
   })
 
   on('turn.start', async ($, e, next) => {

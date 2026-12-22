@@ -34,7 +34,22 @@ In the desktop app, where `/plugin` does not run: click + next to the prompt box
 
 Requirements (Windows): Python 3 with `pywebview` (`python -m pip install pywebview`) and the Microsoft Edge WebView2 runtime, which ships with Windows 11.
 
-The window opens by itself at session start. If you close it, `/companion` brings it back. One window serves every open session, and a newer version replaces the one that is open.
+In the desktop app the window opens by itself at session start. If you close it, `/companion` brings it back. One window serves every open session, and a newer version replaces the one that is open.
+
+## In the terminal
+
+There she is drawn with text characters instead, and moves with the same moods. `/companion` picks what a terminal session shows, and the choice is remembered:
+
+| Command | What you get |
+|---|---|
+| `/companion creature` (default) | Claude's little creature above the prompt: strolls, looks around, types, jumps, sleeps |
+| `/companion girl` | her, in colored characters, in a pane beside the chat |
+| `/companion window` | the 3D window, with voice |
+| `/companion off` | nothing |
+
+The characters are silent; reading aloud needs the window. The creature needs no Python.
+
+Her frames in `ascii/girl.json` are made from pictures of the 3D avatar by `tools/ascii_girl.py`, so they show the bundled model, not one you added.
 
 ## Using it
 
@@ -53,7 +68,7 @@ The window opens by itself at session start. If you close it, `/companion` bring
 | Lips | openness, opening and closing speed, smoothing, silence gate, widest mouth |
 | Emotions | faces picked from the words of each reply, or by a local Ollama model |
 
-With the Claude desktop app she is attached to its window: she moves, minimizes and closes with it. In a terminal, or with that setting off, she floats on the desktop.
+With the Claude desktop app she is attached to its window: she moves, minimizes and closes with it. Opened from a terminal, or with that setting off, she floats on the desktop.
 
 ### Voice
 
