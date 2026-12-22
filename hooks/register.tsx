@@ -11,7 +11,7 @@ type Mood = 'idle' | 'thinking' | 'working' | 'speaking'
 const SPEAK_MS = 3500
 const READING = new Set(['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'ToolSearch', 'Skill', 'LS'])
 
-const PANE = 'pane-pal'
+const PROMPT_ROWS = 5 // the prompt with its rules and footer, which she stands on
 const PALS = ['creature', 'girl', 'window', 'off'] as const
 type Pal = (typeof PALS)[number]
 const FRAME_MS = 125
@@ -133,8 +133,7 @@ async function showPal($: EngineInterface, next: Pal): Promise<void> {
   shown = null
   if (next === 'girl') {
     girlFrames ??= JSON.parse(await $.fs.read(`${$.plugin.root}/ascii/girl.json`)) as Girl
-    await $.ui.open({ id: PANE, title: 'pane-pal', columns: girlFrames.columns + 2, rows: girlFrames.rows + 2 })
-  } else await $.ui.close({ id: PANE })
+  }
   if (next === 'window') launchWindow($)
   $.ui.invalidate('ui.render')
 }
@@ -185,20 +184,22 @@ export const register: Register = on => {
   })
 
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
-    const grid = e.surface === 'terminal' && pal === 'creature' && !e.props.hasSurvey && e.props.maxRows >= 6 ? picture({ columns: e.props.bodyColumns, rows: e.props.maxRows }) : null
+    const isHere = pal === 'creature' || (pal === 'girl' && e.viewport?.isFullscreen !== true)
+    const grid = e.surface === 'terminal' && isHere && !e.props.hasSurvey && e.props.maxRows >= 6 ? picture({ columns: e.props.bodyColumns, rows: e.props.maxRows }) : null
     if (!grid || e.surface !== 'terminal' || e.props.bodyColumns < grid.columns) return next(e)
     const { Raster } = $.ui.resolve(e)
     shown = { requestId: e.requestId, columns: grid.columns, rows: grid.rows, cells: pack(grid) }
     return <Raster key="pal" columns={shown.columns} rows={shown.rows} cells={shown.cells} />
   })
 
-  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e, next) => {
-    const grid = picture({ columns: e.props.bodyColumns, rows: Math.max(1, e.props.scroll.bodyRows) })
+  // She stands behind the chat at the bottom right: text always draws over her and nothing gets narrower.
+  on('ui.render', { component: 'Underlay' }, ($, e, next) => {
+    const grid = e.surface === 'terminal' && pal === 'girl' && e.props.rows > PROMPT_ROWS ? picture({ columns: e.props.columns, rows: e.props.rows - PROMPT_ROWS }) : null
     if (!grid || e.surface !== 'terminal') return next(e)
     const { Box, Raster } = $.ui.resolve(e)
-    shown = { requestId: PANE, columns: grid.columns, rows: grid.rows, cells: pack(grid) }
+    shown = { requestId: e.requestId, columns: grid.columns, rows: grid.rows, cells: pack(grid) }
     return (
-      <Box flexDirection="column" alignItems="center">
+      <Box position="absolute" right={0} bottom={PROMPT_ROWS}>
         <Raster key="pal" columns={shown.columns} rows={shown.rows} cells={shown.cells} />
       </Box>
     )

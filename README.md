@@ -43,7 +43,7 @@ There she is drawn with text characters instead, and moves with the same moods. 
 | Command | What you get |
 |---|---|
 | `/companion creature` (default) | Claude's little creature above the prompt: strolls, looks around, types, jumps, sleeps |
-| `/companion girl` | her, in colored characters, in a pane beside the chat |
+| `/companion girl` | her, in colored characters, full size at the bottom right behind the chat; text always stays in front of her |
 | `/companion window` | the 3D window, with voice |
 | `/companion off` | nothing |
 
