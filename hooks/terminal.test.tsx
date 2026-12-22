@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
+import { freeColumns, tableColumns } from './chat'
 import { crop, type Grid, pack, type Pose } from './cells'
 import { creature } from './creature'
 import { girl, type Girl } from './girl'
@@ -52,4 +53,15 @@ test('what she types shows on the last row there is room for', () => {
   expect(grid.cells.every(c => c.back === undefined)).toBe(true) // a background would show between the words of the chat
   expect(grid.cells.slice(0, 24).every(c => c.glyph === '@')).toBe(true)
   expect(grid.cells.slice(24).some(c => c.glyph === '@')).toBe(false)
+})
+
+test('the chat makes room for her only where there is enough', () => {
+  expect(freeColumns(150, 46)).toBe(47)
+  expect(freeColumns(107, 46)).toBe(47)
+  expect(freeColumns(106, 46)).toBe(0)
+})
+
+test('the width of a table is read from its longest cells', () => {
+  expect(tableColumns('no table | here')).toBe(0)
+  expect(tableColumns('| a | bb |\n|---|:---|\n| long one | b |\n\ntext')).toBe(18)
 })

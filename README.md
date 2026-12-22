@@ -43,9 +43,12 @@ There she is drawn with text characters instead, and moves with the same moods. 
 | Command | What you get |
 |---|---|
 | `/companion creature` (default) | Claude's little creature above the prompt: strolls, looks around, types, jumps, sleeps |
-| `/companion girl` | her, in colored characters, full size at the bottom right behind the chat; text always stays in front of her |
+| `/companion girl` | her, in colored characters, full size at the bottom right; the chat wraps before it reaches her |
+| `/companion girl through` | the same, but the chat keeps its full width and runs through her. `/companion girl beside` goes back; the choice is remembered |
 | `/companion window` | the 3D window, with voice |
 | `/companion off` | nothing |
+
+In a terminal under 107 columns, or in a reply with a table too wide for the room left, the text runs through her either way.
 
 The characters are silent; reading aloud needs the window. The creature needs no Python.
 

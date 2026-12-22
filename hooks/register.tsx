@@ -1,6 +1,7 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import { type Grid, pack, type Pose } from './cells'
+import { freeColumns, tableColumns } from './chat'
 import { creature } from './creature'
 import { girl, type Girl } from './girl'
 
@@ -14,11 +15,14 @@ const READING = new Set(['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'ToolS
 const PROMPT_ROWS = 5 // the prompt with its rules and footer, which she stands on
 const PALS = ['creature', 'girl', 'window', 'off'] as const
 type Pal = (typeof PALS)[number]
+// The rows of the chat that wrap before they reach her, unless the chat is set to run through her.
+const CHAT = ['UserMessage', 'AssistantMessage', 'ToolUse', 'ToolResult', 'ToolGroup', 'ToolProgress', 'CommandOutput', 'Spinner', 'TurnDuration', 'InfoNotice'] as const
 const FRAME_MS = 125
 const SLEEP_AFTER_MS = 3 * 60_000
 
 let isTerminal = false
 let pal: Pal = 'creature' // what a terminal session shows
+let isThrough = false // the chat runs through her instead of beside her
 let girlFrames: Girl | null = null
 let tick = 0
 let shown: { requestId: string; columns: number; rows: number; cells: string } | null = null // the picture on screen
@@ -128,6 +132,11 @@ function picture(room: { columns: number; rows: number }): Grid | null {
   return pal === 'girl' && girlFrames ? girl(girlFrames, poseNow(), tick, room) : null
 }
 
+/** The columns the chat leaves free for her. */
+function herColumns(columns: number, isFullscreen: boolean | undefined): number {
+  return pal === 'girl' && !isThrough && isFullscreen === true && girlFrames ? freeColumns(columns, girlFrames.columns) : 0
+}
+
 async function showPal($: EngineInterface, next: Pal): Promise<void> {
   pal = next
   shown = null
@@ -152,7 +161,7 @@ function animate($: EngineInterface): void {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const started = await next(e)
-    await $.command.register({ name: 'companion', description: 'Open the pane-pal avatar. In a terminal: creature, girl, window or off' })
+    await $.command.register({ name: 'companion', description: 'Open the pane-pal avatar. In a terminal: creature, girl, girl through, window or off' })
     const env = await $.process.hookEnv()
     statePath = `${env.CLAUDE_PLUGIN_DATA}/state.json`
     mood = 'idle'
@@ -161,6 +170,7 @@ export const register: Register = on => {
     isTerminal = e.surface === 'terminal'
     if (isTerminal) {
       const saved = await $.store.get('pal')
+      isThrough = (await $.store.get('through')) === true
       await showPal($, PALS.find(p => p === saved) ?? 'creature').catch(err => $.ui.log(`pane-pal: ${String(err)}`, { to: 'debug' }))
       $.clock.every(FRAME_MS, () => animate($))
     } else launchWindow($)
@@ -172,12 +182,18 @@ export const register: Register = on => {
 
   on('command.run', { command: 'companion' }, async ($, e) => {
     if (isTerminal) {
-      const wanted = e.args.trim().toLowerCase()
-      const next = wanted === '' ? pal : PALS.find(p => p === wanted)
-      if (!next) return { text: `pane-pal: pick one of ${PALS.join(', ')}.` }
+      const [name = '', look = ''] = e.args.trim().toLowerCase().split(/\s+/)
+      const next = name === '' ? pal : PALS.find(p => p === name)
+      const isLook = look === '' || (next === 'girl' && (look === 'through' || look === 'beside'))
+      if (!next || !isLook) return { text: `pane-pal: pick one of ${PALS.join(', ')}. For the girl also: girl beside, girl through.` }
+      if (look !== '') {
+        isThrough = look === 'through'
+        await $.store.set('through', isThrough)
+      }
       await $.store.set('pal', next)
       await showPal($, next)
-      return { text: `pane-pal: ${next}. Change it with /companion ${PALS.filter(p => p !== next).join(', ')}.` }
+      const how = next !== 'girl' ? '' : isThrough ? ', the chat runs through her (/companion girl beside keeps it off her)' : ', the chat stays beside her (/companion girl through lets it run through her)'
+      return { text: `pane-pal: ${next}${how}. Change it with /companion ${PALS.filter(p => p !== next).join(', ')}.` }
     }
     launchWindow($)
     return { text: 'pane-pal window opened (it may already have been open). Right-click her for settings.' }
@@ -192,7 +208,17 @@ export const register: Register = on => {
     return <Raster key="pal" columns={shown.columns} rows={shown.rows} cells={shown.cells} />
   })
 
-  // She stands behind the chat at the bottom right: text always draws over her and nothing gets narrower.
+  on('ui.render', { component: CHAT }, async ($, e, next) => {
+    const drawn = await next(e)
+    const free = e.surface === 'terminal' ? herColumns(e.viewport?.columns ?? 0, e.viewport?.isFullscreen) : 0
+    if (free === 0) return drawn
+    // A table too wide for the room left would lose words, so that reply keeps the full width.
+    if (e.component === 'AssistantMessage' && tableColumns(e.props.text) + 4 > (e.viewport?.columns ?? 0) - free) return drawn
+    const { Box } = $.ui.resolve(e)
+    return <Box flexDirection="column" paddingRight={free}>{drawn}</Box>
+  })
+
+  // She stands behind the chat at the bottom right: whatever text does reach her draws over her.
   on('ui.render', { component: 'Underlay' }, ($, e, next) => {
     const grid = e.surface === 'terminal' && pal === 'girl' && e.props.rows > PROMPT_ROWS ? picture({ columns: e.props.columns, rows: e.props.rows - PROMPT_ROWS }) : null
     if (!grid || e.surface !== 'terminal') return next(e)
