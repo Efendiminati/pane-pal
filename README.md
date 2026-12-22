@@ -34,7 +34,7 @@ In the desktop app, where `/plugin` does not run: click + next to the prompt box
 
 Requirements (Windows): Python 3 with `pywebview` (`python -m pip install pywebview`) and the Microsoft Edge WebView2 runtime, which ships with Windows 11.
 
-The window opens by itself at session start. If you close it, `/companion` brings it back. One window serves every open session.
+The window opens by itself at session start. If you close it, `/companion` brings it back. One window serves every open session, and a newer version replaces the one that is open.
 
 ## Using it
 

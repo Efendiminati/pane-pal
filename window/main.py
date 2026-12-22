@@ -3,7 +3,7 @@
 Usage: pythonw main.py <state.json>
 The Claude Code mod writes <state.json>; the page reads it through state() below.
 Settings live next to it in window.json, uploaded avatars and animations in models/ and animations/.
-One window per machine: a second launch exits at once.
+One window per machine: a second launch exits at once, unless its files are newer. Then it takes over.
 """
 import base64
 import ctypes
@@ -28,6 +28,7 @@ import webview  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "state.json")
+BUILD = max(e.stat().st_mtime_ns for e in os.scandir(HERE) if e.is_file())  # newer files = newer version
 DATA = os.path.dirname(os.path.abspath(STATE))
 SETTINGS = os.path.join(DATA, "window.json")
 PORT = int(os.environ.get("PANE_PAL_PORT", "47615"))
@@ -666,11 +667,51 @@ class Api:
             window.destroy()
 
 
+def claim():
+    """The socket that marks the one running window, or None when that window should stay."""
+    asked = False
+    for _ in range(40):
+        guard = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            guard.bind(("127.0.0.1", PORT))
+            guard.listen()
+            return guard
+        except OSError:
+            guard.close()
+        if not asked:
+            try:
+                with socket.create_connection(("127.0.0.1", PORT), timeout=2) as running:
+                    running.sendall(b"%d\n" % BUILD)
+                    if running.recv(16) != b"closing":
+                        return None
+            except OSError:
+                return None  # 0.4 and older do not answer
+            asked = True
+        time.sleep(0.25)
+    return None
+
+
+def make_way(guard, close):
+    """Closes this window when a newer version asks for its place."""
+    while True:
+        try:
+            caller, _ = guard.accept()
+            with caller:
+                caller.settimeout(2)
+                sent = caller.recv(32).strip()
+                newer = sent.isdigit() and int(sent) > BUILD
+                caller.sendall(b"closing" if newer else b"staying")
+        except OSError:
+            continue
+        if newer:
+            guard.close()
+            close()
+            return
+
+
 def main():
-    guard = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        guard.bind(("127.0.0.1", PORT))  # single instance
-    except OSError:
+    guard = claim()
+    if not guard:
         return
     settings = Settings()
     api = Api(settings)
@@ -684,6 +725,7 @@ def main():
     )
     api._placer = Placer(window, settings)
     window.events.shown += api._placer.start
+    threading.Thread(target=make_way, args=(guard, api.close), daemon=True).start()
     window.events.closed += api.close  # the settings window must not outlive her
     webview.start(http_server=True)
 

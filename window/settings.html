@@ -305,6 +305,12 @@ window.addEventListener('dragover', e => e.preventDefault());
 window.addEventListener('drop', e => e.preventDefault());
 window.addEventListener('pywebviewready', async () => {
   api = pywebview.api;
+  if (!api.options) {
+    document.querySelector('main').append(el('h2', { textContent: 'An older pane-pal is still running' }),
+      el('p', { textContent: 'Click "Close pane-pal" below, then type /companion in Claude to open the new one.' }));
+    by('reset').hidden = true;
+    return;
+  }
   opts = JSON.parse(await api.options());
   state = JSON.parse(await api.settings());
   build();
