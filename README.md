@@ -2,7 +2,9 @@
 
 A little 3D anime companion for [Claude Code](https://code.claude.com). She sits on the Claude window with a see-through background, acts out what Claude is doing and reads its replies aloud. In a terminal you get Claude's little creature, or her drawn with text characters.
 
-<!-- Preview clip: save it as docs/preview.gif (under 5 MiB), then replace this comment with: ![pane-pal thinking, typing and reading a reply](docs/preview.gif) -->
+![Her terminal version waiting, reading, typing, looking sad and sleeping](docs/preview.gif)
+
+*In the terminal, with `/companion girl`. The desktop app gets her in full 3D, with voice.*
 
 ```
 /plugin install pane-pal --marketplace Efendiminati/pane-pal
