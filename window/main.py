@@ -71,8 +71,9 @@ DEFAULTS = {
     "pitch": 0.0,  # semitones
     "tts_lip_scale": 0.85, "tts_lip_attack": 18.0, "tts_lip_release": 9.5,
     "lip_smoothing": 0.45, "lip_gate": 0.095, "lip_max_stack": 0.55,
-    # emotions, through a local Ollama model
-    "emotions": False,
+    # emotions and summaries
+    "emotions": True,
+    "brain": "words",  # "ollama" = a local Ollama model instead of the page's own word lists
     "emotion_model": "",
     "emotion_strength": 0.85,
     "emotion_hold_s": 5.5,
@@ -96,6 +97,7 @@ EDGE_VOICES = (
 CHOICES = {
     "background": ("transparent", "dark", "light", "custom"),
     "default_expression": EMOTIONS,
+    "brain": ("words", "ollama"),
     "speech_mode": ("full", "first", "smart"),
     "language": ("auto", "tr", "en"),
     "voice_tr": EDGE_VOICES, "voice_en": EDGE_VOICES,
@@ -608,7 +610,7 @@ class Api:
             found = json.loads(answer["message"]["content"])
             emotion = str(found.get("emotion", "")).strip().lower()
             return json.dumps({
-                "speech": str(found.get("speech") or "").strip()[:600],
+                **({"speech": speech} if (speech := str(found.get("speech") or "").strip()[:600]) else {}),
                 "emotion": emotion if emotion in EMOTIONS else "neutral",
                 "intensity": max(0.3, min(1.0, float(found.get("intensity") or 0.7))),
             })

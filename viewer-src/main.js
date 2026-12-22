@@ -1,5 +1,6 @@
 // The pane-pal window: hermes-avatar's live VRM engine, driven by the state the mod writes and the settings page.
 import { createVrmEngine } from './vrm-engine.js';
+import { moodOf, shortVersion } from './mood.js';
 import { cleanText, createSpeaker, sentences } from './speech.js';
 
 const canvas = document.getElementById('c');
@@ -47,7 +48,8 @@ function feel({ emotion, intensity = 1 }) {
 }
 
 async function digest(text) {
-  return JSON.parse(await api().digest(text));
+  const found = settings.brain === 'ollama' ? JSON.parse(await api().digest(text)) : {};
+  return { ...moodOf(text), speech: shortVersion(text), ...found };
 }
 
 async function reply(text) {

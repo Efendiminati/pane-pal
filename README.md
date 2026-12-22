@@ -51,7 +51,7 @@ The window opens by itself at session start. If you close it, `/companion` bring
 | Motion | breathing, blinking, fidgets, sleep, effects, resting face, gestures, your own `.vrma` animations |
 | Voice | what is read, language, voices, volume, speed, pitch |
 | Lips | openness, opening and closing speed, smoothing, silence gate, widest mouth |
-| Emotions | faces picked from each reply by a local Ollama model |
+| Emotions | faces picked from the words of each reply, or by a local Ollama model |
 
 With the Claude desktop app she is attached to its window: she moves, minimizes and closes with it. In a terminal, or with that setting off, she floats on the desktop.
 
@@ -63,7 +63,9 @@ For better voices, run `python -m pip install edge-tts` and turn on "Use Microso
 
 ### Emotions and summaries
 
-With [Ollama](https://ollama.com) running, "React to replies" lets a local model pick her face for each reply, and "A short summary" on the Voice page reads a one or two sentence version instead of the whole text. Both are off by default and stay on your computer.
+She picks a face for each reply from key words in it (Turkish and English), and "A short version" on the Voice page reads the first two sentences plus the closing question instead of the whole text. Both work out of the box.
+
+With [Ollama](https://ollama.com) running you can switch to a local model on the Emotions page: it judges tone better and writes a real summary. Either way nothing leaves your computer.
 
 ## How it works
 

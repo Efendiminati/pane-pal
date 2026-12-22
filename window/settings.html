@@ -65,7 +65,7 @@ const PAGES = {
   ],
   Voice: [
     ['check', 'speak', 'Read replies aloud'], ['check', 'strip_code', 'Skip code blocks'],
-    ['select', 'speech_mode', 'Read', { full: 'The whole reply', first: 'The first two sentences', smart: 'A short summary (Ollama)' }],
+    ['select', 'speech_mode', 'Read', { full: 'The whole reply', first: 'The first two sentences', smart: 'A short version' }],
     ['select', 'language', 'Language', { auto: 'Match each sentence', tr: 'Always Turkish', en: 'Always English' }],
     ['range', 'volume', 'Volume %'], ['range', 'rate', 'Speed %'], ['range', 'pitch', 'Pitch (semitones)', .5],
     heading('Online voices'),
@@ -82,13 +82,15 @@ const PAGES = {
     trial('say', 'Hello! Watch my lips while I say this sentence.', 'Speak', ['Stop', 'hush']),
   ],
   Emotions: [
-    note('A model in Ollama on this computer reads each reply and picks her face. Nothing leaves the machine.'),
-    () => el('p', { id: 'ollama_hint', style: 'color:var(--warn)' }),
     ['check', 'emotions', 'React to replies'],
-    ['select', 'emotion_model', 'Ollama model', { '': 'First installed' }],
     ['range', 'emotion_strength', 'Strength', .01], ['range', 'emotion_hold_s', 'Hold (s)', .5],
     acts('Preview', Object.entries(faces()).slice(1).map(([id, name]) => [name, 'react', id])),
-    trial('feel', 'Awesome! Everything compiled cleanly on the first try!', 'Classify'),
+    trial('feel', 'Harika, bütün testler geçti!', 'Try it'),
+    heading('How replies are understood'),
+    ['select', 'brain', 'Use', { words: 'Built in (key words)', ollama: 'Ollama (a local AI model)' }],
+    note('Used for her face and for the short version on the Voice page. Built in is instant and needs nothing. Ollama understands tone better, but has to be installed and running. Both stay on this computer.'),
+    ['select', 'emotion_model', 'Ollama model', { '': 'First installed' }],
+    () => el('p', { id: 'ollama_hint' }),
   ],
 };
 let opts, state, api, page = 'Window', wantedVoice = '';
@@ -278,7 +280,7 @@ async function listOllama() {
   const found = JSON.parse(await api.ollama_models());
   const saved = state.values.emotion_model;
   for (const m of new Set(saved ? [saved, ...found] : found)) fields.emotion_model[0].add(new Option(m, m));
-  by('ollama_hint').textContent = found.length ? '' : 'Ollama is not running, or has no models. Start it and open this window again.';
+  by('ollama_hint').textContent = found.length ? '' : 'Ollama is not running, or has no models. Only needed when it is chosen above.';
   show('emotion_model');
 }
 function build() {
