@@ -61,11 +61,14 @@ Replies are read with the voices installed in Windows, matched to the language o
 
 For better voices, run `python -m pip install edge-tts` and turn on "Use Microsoft online voices". This is off by default because it sends the text of each reply to Microsoft.
 
-### Emotions and summaries
+### Emotions and what she reads
 
-She picks a face for each reply from key words in it (Turkish and English), and "A short version" on the Voice page reads the first two sentences plus the closing question instead of the whole text. Both work out of the box.
+She picks a face for each reply from key words in it (Turkish and English), so nothing extra is needed.
 
-With [Ollama](https://ollama.com) running you can switch to a local model on the Emotions page: it judges tone better and writes a real summary. Either way nothing leaves your computer.
+The Voice page sets what she reads:
+
+- **A short retelling** (default): Claude Haiku says a long reply in a few spoken sentences and picks her face; the details stay on screen for you to read. Each one is a small request on your Claude plan, made only while the window is open and reading is on. Short replies are read as they are. With [Ollama](https://ollama.com) running, a local model can do this instead.
+- **The first two sentences**, or **the whole reply**: no extra request.
 
 ## How it works
 

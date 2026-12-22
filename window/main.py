@@ -61,7 +61,8 @@ DEFAULTS = {
     "default_expression": "neutral",
     # voice
     "speak": True,
-    "speech_mode": "full",
+    "reading": "summary",  # long replies are retold in a few sentences
+    "reader": "claude",  # who retells: the mod asks Claude, or "ollama"
     "strip_code": True,
     "language": "auto",
     "voice": "",  # "" = pick an installed voice by language
@@ -74,7 +75,6 @@ DEFAULTS = {
     "lip_smoothing": 0.45, "lip_gate": 0.095, "lip_max_stack": 0.55,
     # emotions and summaries
     "emotions": True,
-    "brain": "words",  # "ollama" = a local Ollama model instead of the page's own word lists
     "emotion_model": "",
     "emotion_strength": 0.85,
     "emotion_hold_s": 5.5,
@@ -98,8 +98,8 @@ EDGE_VOICES = (
 CHOICES = {
     "background": ("transparent", "dark", "light", "custom"),
     "default_expression": EMOTIONS,
-    "brain": ("words", "ollama"),
-    "speech_mode": ("full", "first", "smart"),
+    "reading": ("summary", "first", "full"),
+    "reader": ("claude", "ollama"),
     "language": ("auto", "tr", "en"),
     "voice_tr": EDGE_VOICES, "voice_en": EDGE_VOICES,
 }
@@ -696,7 +696,7 @@ def claim():
     return None
 
 
-def make_way(guard, close):
+def make_way(guard, settings, close):
     """Closes this window when a newer version asks for its place."""
     while True:
         try:
@@ -709,6 +709,7 @@ def make_way(guard, close):
         except OSError:
             continue
         if newer:
+            settings.update({"open": False})  # before the new window says it is open
             guard.close()
             close()
             return
@@ -730,9 +731,12 @@ def main():
     )
     api._placer = Placer(window, settings)
     window.events.shown += api._placer.start
-    threading.Thread(target=make_way, args=(guard, api.close), daemon=True).start()
+    threading.Thread(target=make_way, args=(guard, settings, api.close), daemon=True).start()
     window.events.closed += api.close  # the settings window must not outlive her
+    settings.update({"open": True})  # so the mod only asks Claude while someone is listening
     webview.start(http_server=True)
+    if guard.fileno() != -1:  # not when a newer window took over
+        settings.update({"open": False})
 
 
 if __name__ == "__main__":

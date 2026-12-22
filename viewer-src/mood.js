@@ -29,9 +29,15 @@ export function moodOf(raw) {
   return { emotion: best[0], intensity: Math.min(1, 0.55 + best[1] * 0.1) };
 }
 
-// The first two sentences, and the question the reply ends on if there is one.
+export function firstTwo(raw) {
+  return sentences(cleanText(raw)).slice(0, 2).join('\n');
+}
+
+// Stands in when nobody retold the reply: all of a short one, else its first two sentences
+// and the question it ends on if there is one.
 export function shortVersion(raw) {
   const all = sentences(cleanText(raw));
+  if (all.join(' ').length <= 240) return all.join('\n');
   const last = all.at(-1);
   return [...all.slice(0, 2), ...(all.length > 2 && last.endsWith('?') ? [last] : [])].join('\n');
 }

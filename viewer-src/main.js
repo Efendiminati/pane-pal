@@ -1,7 +1,7 @@
 // The pane-pal window: hermes-avatar's live VRM engine, driven by the state the mod writes and the settings page.
 import { createVrmEngine } from './vrm-engine.js';
-import { moodOf, shortVersion } from './mood.js';
-import { cleanText, createSpeaker, sentences } from './speech.js';
+import { firstTwo, moodOf, shortVersion } from './mood.js';
+import { createSpeaker } from './speech.js';
 
 const canvas = document.getElementById('c');
 const stage = document.getElementById('stage');
@@ -47,21 +47,22 @@ function feel({ emotion, intensity = 1 }) {
   }
 }
 
-async function digest(text) {
-  const found = settings.brain === 'ollama' ? JSON.parse(await api().digest(text)) : {};
+async function digest(text, retold = {}) {
+  const found = settings.reader === 'ollama' ? JSON.parse(await api().digest(text)) : retold;
   return { ...moodOf(text), speech: shortVersion(text), ...found };
 }
 
-async function reply(text) {
+async function reply({ text, speech, emotion }) {
   hush();
   const mine = replyId;
-  const smart = settings.speak && settings.speech_mode === 'smart';
-  const reading = smart || settings.emotions ? digest(text) : null;
+  const smart = settings.speak && settings.reading === 'summary';
+  const reading = smart || settings.emotions ? digest(text, speech ? { speech, emotion } : {}) : null;
   if (settings.emotions) void reading.then(d => { if (mine === replyId) feel(d); });
   if (!settings.speak) return;
-  if (settings.speech_mode === 'full') return speak(text);
-  const summary = smart ? (await reading).speech : '';
-  if (mine === replyId) speak(summary || sentences(cleanText(text)).slice(0, 2).join('\n'));
+  if (settings.reading === 'first') return speak(firstTwo(text));
+  if (!smart) return speak(text);
+  const summary = (await reading).speech;
+  if (mine === replyId) speak(summary);
 }
 
 function applySettings(next) {
@@ -139,7 +140,7 @@ async function poll() {
         engine.triggerReaction(s.reaction.name, s.reaction.ms || 2500, 0.8);
       }
     }
-    if (s.say && s.say.ts > lastSayTs) { lastSayTs = s.say.ts; void reply(s.say.text); }
+    if (s.say && s.say.ts > lastSayTs) { lastSayTs = s.say.ts; void reply(s.say); }
   } catch { /* the window is starting or closing */ }
   setTimeout(poll, wait);
 }

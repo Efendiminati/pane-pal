@@ -65,7 +65,9 @@ const PAGES = {
   ],
   Voice: [
     ['check', 'speak', 'Read replies aloud'], ['check', 'strip_code', 'Skip code blocks'],
-    ['select', 'speech_mode', 'Read', { full: 'The whole reply', first: 'The first two sentences', smart: 'A short version' }],
+    ['select', 'reading', 'Read', { summary: 'A short retelling', first: 'The first two sentences', full: 'The whole reply' }],
+    ['select', 'reader', 'Retold by', { claude: 'Claude (Haiku)', ollama: 'Ollama (a local AI model)' }],
+    note('For the short retelling, Claude says long replies in a few spoken sentences; each one is a small request on your Claude plan. Short replies are read as they are.'),
     ['select', 'language', 'Language', { auto: 'Match each sentence', tr: 'Always Turkish', en: 'Always English' }],
     ['range', 'volume', 'Volume %'], ['range', 'rate', 'Speed %'], ['range', 'pitch', 'Pitch (semitones)', .5],
     heading('Online voices'),
@@ -87,8 +89,7 @@ const PAGES = {
     acts('Preview', Object.entries(faces()).slice(1).map(([id, name]) => [name, 'react', id])),
     trial('feel', 'Harika, bütün testler geçti!', 'Try it'),
     heading('How replies are understood'),
-    ['select', 'brain', 'Use', { words: 'Built in (key words)', ollama: 'Ollama (a local AI model)' }],
-    note('Used for her face and for the short version on the Voice page. Built in is instant and needs nothing. Ollama understands tone better, but has to be installed and running. Both stay on this computer.'),
+    note('Whoever retells the reply ("Retold by" on the Voice page) also picks her face. Without a retelling, key words in the reply decide.'),
     ['select', 'emotion_model', 'Ollama model', { '': 'First installed' }],
     () => el('p', { id: 'ollama_hint' }),
   ],
@@ -280,7 +281,7 @@ async function listOllama() {
   const found = JSON.parse(await api.ollama_models());
   const saved = state.values.emotion_model;
   for (const m of new Set(saved ? [saved, ...found] : found)) fields.emotion_model[0].add(new Option(m, m));
-  by('ollama_hint').textContent = found.length ? '' : 'Ollama is not running, or has no models. Only needed when it is chosen above.';
+  by('ollama_hint').textContent = found.length ? '' : 'Ollama is not running, or has no models. Only needed when it retells the replies.';
   show('emotion_model');
 }
 function build() {
