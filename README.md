@@ -52,7 +52,7 @@ There she is drawn with text characters instead, and moves with the same moods. 
 
 | Command | What you get |
 |---|---|
-| `/companion creature` (default) | Claude's little creature above the prompt: strolls, looks around, types, jumps, sleeps |
+| `/companion creature` (default) | Claude's little creature above the prompt: strolls, looks around, types, jumps, sleeps; left idle it builds a snowman, grows a flower, plays ball or meets a butterfly |
 | `/companion girl` | her, in colored characters, full size at the bottom right; the chat wraps before it reaches her |
 | `/companion girl through` | the same, but the chat keeps its full width and runs through her. `/companion girl beside` goes back; the choice is remembered |
 | `/companion window` | the 3D window, with voice |
