@@ -1,5 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
+declare const setTimeout: (run: (value?: unknown) => void, ms: number) => unknown
+
 test('the state file follows the session', async ($, on) => {
   const writes: string[] = []
   on('command.register', () => ({ value: { command: 'companion' } }))
