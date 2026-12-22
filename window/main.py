@@ -428,6 +428,11 @@ class Placer(threading.Thread):
         self.was_docked = self.was_docked or bool(self.claude)
         return self.claude
 
+    def on_screen(self, x, y, w, h):
+        """Whether her middle is on a monitor, so she can always be grabbed again."""
+        x, y = x + w // 2, y + h // 2
+        return bool(user32.MonitorFromRect(ctypes.byref(wintypes.RECT(x, y, x + 1, y + 1)), 0))
+
     def target(self, claude, w, h):
         """Top-left corner for the current settings."""
         s, dpi = self.settings, (user32.GetDpiForWindow(self.hwnd) or 96) / 96
@@ -435,12 +440,12 @@ class Placer(threading.Thread):
             r = rect_of(claude)
             dx = s["dock_dx"] if s["dock_dx"] is not None else round(-24 * dpi)
             dy = s["dock_dy"] if s["dock_dy"] is not None else round(-150 * dpi)
-            x = max(r.left, min(r.right - w, r.right + dx - w))
-            y = max(r.top, min(r.bottom - h, r.bottom + dy - h))
-            return x, y
+            x, y = r.right + dx - w, r.bottom + dy - h
+            if self.on_screen(x, y, w, h):
+                return x, y  # beside Claude is fine too
+            return max(r.left, min(r.right - w, x)), max(r.top, min(r.bottom - h, y))
         if s["x"] is not None and s["y"] is not None:
-            spot = wintypes.RECT(s["x"], s["y"], s["x"] + w, s["y"] + h)
-            if user32.MonitorFromRect(ctypes.byref(spot), 0):  # that monitor may be unplugged
+            if self.on_screen(s["x"], s["y"], w, h):  # that monitor may be unplugged
                 return s["x"], s["y"]
         return (user32.GetSystemMetrics(0) - w - round(24 * dpi), user32.GetSystemMetrics(1) - h - round(72 * dpi))
 
