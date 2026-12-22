@@ -39,7 +39,19 @@ The window opens by itself at session start. If you close it, `/companion` bring
 ## Using it
 
 - **Drag** her anywhere, **scroll** over her to resize, **click** her for a headpat (this also stops her reading).
-- **Right-click** her for settings: attach to the Claude window, always on top, lock position, size, opacity, background, voice, volume and speed.
+- **Shift + drag** turns the camera around her, **Ctrl + scroll** moves it closer or further.
+- **Right-click** her for settings. Changes show at once; double-click a slider for its default.
+
+| Page | What you can change |
+|---|---|
+| Window | attach to Claude, on top, lock, exact position, width, height, size, opacity, background |
+| Avatar | add your own `.vrm` models and switch between them |
+| Look | tint each material, show or hide each part, saved per model |
+| Camera | distance, height, sideways, turn, tilt, field of view, brightness |
+| Motion | breathing, blinking, fidgets, sleep, effects, resting face, gestures, your own `.vrma` animations |
+| Voice | what is read, language, voices, volume, speed, pitch |
+| Lips | openness, opening and closing speed, smoothing, silence gate, widest mouth |
+| Emotions | faces picked from each reply by a local Ollama model |
 
 With the Claude desktop app she is attached to its window: she moves, minimizes and closes with it. In a terminal, or with that setting off, she floats on the desktop.
 
@@ -49,9 +61,13 @@ Replies are read with the voices installed in Windows, matched to the language o
 
 For better voices, run `python -m pip install edge-tts` and turn on "Use Microsoft online voices". This is off by default because it sends the text of each reply to Microsoft.
 
+### Emotions and summaries
+
+With [Ollama](https://ollama.com) running, "React to replies" lets a local model pick her face for each reply, and "A short summary" on the Voice page reads a one or two sentence version instead of the whole text. Both are off by default and stay on your computer.
+
 ## How it works
 
-Mods have no DOM or WebGL, so the avatar runs in its own window: `window/main.py` opens a frameless, transparent pywebview window that renders the VRM live with three.js and `@pixiv/three-vrm` (procedural animation: state blending, idle fidgets, bored face, sleep, wake yawn). The mod's hooks write the current state and the last reply to a small JSON file in the plugin's data folder, and the window reads it four times a second. Window settings are kept beside it in `window.json`.
+Mods have no DOM or WebGL, so the avatar runs in its own window: `window/main.py` opens a frameless, transparent pywebview window that renders the VRM live with three.js and `@pixiv/three-vrm` (procedural animation: state blending, idle fidgets, bored face, sleep, wake yawn). The mod's hooks write the current state and the last reply to a small JSON file in the plugin's data folder, and the window reads it four times a second. Settings are kept beside it in `window.json`, uploaded models and animations in `models/` and `animations/`; the window serves those to its own pages on a loopback port behind a random path.
 
 `viewer-src/` holds the page source; rebuild `window/viewer.js` with esbuild (`three`, `@pixiv/three-vrm`, `@pixiv/three-vrm-animation` installed):
 

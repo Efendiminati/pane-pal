@@ -2,9 +2,9 @@
 const TR_WORDS = new Set('ve bir bu şu ne için ile gibi çok daha en ama veya yani şimdi sonra önce var yok değil evet hayır ben sen nasıl neden hangi kadar olarak olan oldu da de mi tamam bi suan iste artık'.split(' '));
 const EN_WORDS = new Set('the a an and or but of to in on at for with is are was it this that you your we i not no yes can will what how when if then so now done'.split(' '));
 
-export function cleanText(raw) {
+export function cleanText(raw, skipCode = true) {
   return String(raw)
-    .replace(/```[\s\S]*?(```|$)/g, '\n')
+    .replace(skipCode ? /```[\s\S]*?(```|$)/g : /```\w*/g, '\n')
     .replace(/^\s*\|.*$/gm, '')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
@@ -34,7 +34,30 @@ export function createSpeaker({ engine, api, settings, onDone }) {
   let run = 0; // a newer reply or stop() makes older runs give up
   let audio = null;
   let context = null;
+  let analyser = null;
+  let loudness = null; // after the analyser, so a low volume does not close the mouth
   let stopCurrent = null;
+
+  const languageFor = text => (settings().language === 'auto' ? languageOf(text) : settings().language);
+
+  // Mouth shapes from the loudness of three voice bands: rounded, open and front vowels.
+  function mouthFrom(bins) {
+    const { lip_gate: gate, lip_max_stack: most } = settings();
+    const perHz = bins.length / (context.sampleRate / 2);
+    const band = (from, to) => {
+      const part = bins.subarray(Math.round(from * perHz), Math.max(Math.round(from * perHz) + 1, Math.round(to * perHz)));
+      return part.reduce((sum, v) => sum + v, 0) / (part.length * 255);
+    };
+    const shape = (v, gain) => Math.min(1, Math.max(0, (v - gate) * gain)) ** 1.4;
+    const low = band(140, 420);
+    const mid = band(420, 1200);
+    const high = band(1300, 3200);
+    const aa = shape(mid * 0.72 + low * 0.28, 1.45);
+    const ih = shape(high, 1.15) * 0.3;
+    const ou = shape(Math.max(0, low - high * 0.4), 1.2) * 0.42;
+    const fit = Math.min(1, most / (aa + ih + ou || 1));
+    return { aa: aa * fit, ih: ih * fit, ou: ou * fit, active: true };
+  }
 
   function sayInstalled(text, lang) {
     const voices = speechSynthesis.getVoices();
@@ -50,6 +73,7 @@ export function createSpeaker({ engine, api, settings, onDone }) {
       u.lang = voice.lang;
       u.volume = settings().volume / 100;
       u.rate = settings().rate / 100;
+      u.pitch = Math.min(2, 2 ** (settings().pitch / 12));
       u.onboundary = () => engine.pulseSpeak();
       u.onend = u.onerror = resolve;
       stopCurrent = () => { speechSynthesis.cancel(); resolve(); };
@@ -61,24 +85,31 @@ export function createSpeaker({ engine, api, settings, onDone }) {
   function sayOnline(mp3) {
     context ??= new AudioContext();
     audio = new Audio(`data:audio/mpeg;base64,${mp3}`);
-    audio.volume = settings().volume / 100;
     audio.playbackRate = settings().rate / 100;
-    const analyser = context.createAnalyser();
-    analyser.fftSize = 512;
-    context.createMediaElementSource(audio).connect(analyser).connect(context.destination);
-    const wave = new Float32Array(analyser.fftSize);
+    if (!analyser) {
+      analyser = context.createAnalyser();
+      analyser.fftSize = 512;
+      loudness = context.createGain();
+      analyser.connect(loudness).connect(context.destination);
+    }
+    loudness.gain.value = settings().volume / 100;
+    const source = context.createMediaElementSource(audio);
+    source.connect(analyser);
+    const bins = new Uint8Array(analyser.frequencyBinCount);
     return new Promise(resolve => {
       const finish = () => {
         clearInterval(timer);
         engine.setLipSync(null);
-        analyser.disconnect();
+        source.disconnect();
         resolve();
       };
       const timer = setInterval(() => {
-        analyser.getFloatTimeDomainData(wave);
-        const level = Math.min(1, 6 * Math.sqrt(wave.reduce((sum, v) => sum + v * v, 0) / wave.length));
-        engine.setLipSync({ aa: level * 0.6, ih: level * 0.15, ou: level * 0.2, active: true });
-      }, 33);
+        analyser.smoothingTimeConstant = settings().lip_smoothing;
+        analyser.getByteFrequencyData(bins);
+        loudness.gain.value = settings().volume / 100;
+        audio.playbackRate = settings().rate / 100;
+        engine.setLipSync(mouthFrom(bins));
+      }, 16);
       audio.onended = audio.onerror = finish;
       stopCurrent = () => { audio.pause(); finish(); };
       audio.play().catch(finish);
@@ -95,15 +126,15 @@ export function createSpeaker({ engine, api, settings, onDone }) {
     stop();
     const mine = run;
     api().note('');
-    const parts = sentences(cleanText(raw));
+    const parts = sentences(cleanText(raw, settings().strip_code));
     const online = settings().online;
-    const fetchPart = i => (online && i < parts.length ? api().tts(parts[i], languageOf(parts[i])) : Promise.resolve(''));
+    const fetchPart = i => (online && i < parts.length ? api().tts(parts[i], languageFor(parts[i])) : Promise.resolve(''));
     let next = fetchPart(0);
     for (let i = 0; i < parts.length && mine === run; i++) {
       const mp3 = await next;
       if (mine !== run) return;
       next = fetchPart(i + 1);
-      await (mp3 ? sayOnline(mp3) : sayInstalled(parts[i], languageOf(parts[i])));
+      await (mp3 ? sayOnline(mp3) : sayInstalled(parts[i], languageFor(parts[i])));
     }
     if (mine === run) { stopCurrent = null; onDone(); }
   }

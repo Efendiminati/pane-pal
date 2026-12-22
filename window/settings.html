@@ -1,57 +1,316 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>pane-pal settings</title>
 <style>
-:root{color-scheme:dark}
-body{margin:0;padding:16px 20px;background:#17171c;color:#ececf1;font:14px/1.4 "Segoe UI",sans-serif}
-h2{font-size:13px;color:#a3a3b2;margin:18px 0 4px;font-weight:600}h2:first-child{margin-top:0}
-label{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:34px}
-input[type=range],select{width:170px}input,button,select{accent-color:#8f7bff;font:inherit}
-p{margin:2px 0 6px;color:#a3a3b2;font-size:12px}#note{color:#ffb86b}
-footer{display:flex;gap:8px;margin-top:18px}button{flex:1;padding:7px}
+:root{color-scheme:dark;--bg:#17171c;--side:#1d1d24;--line:#34343f;--text:#ececf1;--dim:#a3a3b2;--accent:#8f7bff;--warn:#ffb86b}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:grid;grid-template:1fr auto/150px 1fr;background:var(--bg);color:var(--text);font:14px/1.4 "Segoe UI",sans-serif}
+nav{background:var(--side);padding:12px 8px;display:flex;flex-direction:column;gap:2px;overflow:auto}
+button,select,input{font:inherit;accent-color:var(--accent);color:inherit}
+button{background:#2a2a34;border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
+button:hover{background:#343441}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+nav button{background:none;border-color:transparent;text-align:left;color:var(--dim)}
+nav button[aria-selected=true]{background:#312d4d;color:var(--text)}
+main{overflow:auto;padding:18px 24px 28px}
+section[hidden]{display:none}
+h2{font-size:18px;margin:0 0 10px;font-weight:600}h3{font-size:14px;margin:22px 0 6px;font-weight:600}
+p{margin:4px 0 10px;color:var(--dim);font-size:13px;max-width:62ch}
+.row{display:grid;grid-template-columns:minmax(130px,190px) 1fr auto;align-items:center;gap:14px;min-height:36px}
+.row input[type=range]{width:100%;margin:0}
+input[type=number],.text,select{background:#101014;border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+input[type=number]{width:78px}select{min-width:0;max-width:300px}
+.check{display:flex;align-items:center;gap:10px;min-height:32px}.check input{width:16px;height:16px;margin:0}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0 20px}
+.buttons{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.line{display:flex;gap:8px;margin:8px 0}.text{flex:1;min-width:0}
+.list{margin:8px 0;border-top:1px solid var(--line)}
+.item{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px solid var(--line)}
+.item .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.item small{color:var(--dim)}
+.item input[type=color]{width:44px;height:26px;padding:0;background:none;border:1px solid var(--line)}
+.part[aria-pressed=false]{color:var(--dim);text-decoration:line-through}
+.anchors{display:grid;grid-template-columns:repeat(3,44px);gap:4px}.anchors button{height:32px;padding:0}
+.drop{border:1px dashed var(--line);border-radius:8px;padding:16px;text-align:center;color:var(--dim)}.drop.over{border-color:var(--accent);color:var(--text)}
+footer{grid-column:1/-1;display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid var(--line)}
+#note{flex:1;max-width:none;margin:0;color:var(--warn)}
 </style></head><body>
-<h2>Window</h2>
-<label>Attach to the Claude window<input type="checkbox" id="dock"></label>
-<label>Always on top (when not attached)<input type="checkbox" id="on_top"></label>
-<label>Lock position<input type="checkbox" id="locked"></label>
-<label>Size<input type="range" id="scale" min="50" max="250" step="5"></label>
-<label>Opacity<input type="range" id="opacity" min="20" max="100" step="5"></label>
-<label>Background<select id="background"><option value="transparent">Transparent</option><option value="dark">Dark</option><option value="light">Light</option></select></label>
-<h2>Voice</h2>
-<label>Read replies aloud<input type="checkbox" id="speak"></label>
-<label>Installed voice<select id="voice"><option value="">Match the language</option></select></label>
-<label>Use Microsoft online voices<input type="checkbox" id="online"></label>
-<p id="online_hint">Better voices, Turkish included. Sends the text of each reply to Microsoft.</p>
-<label>Volume<input type="range" id="volume" min="0" max="100" step="5"></label>
-<label>Speed<input type="range" id="rate" min="50" max="200" step="10"></label>
-<p id="note" role="status"></p>
-<footer><button id="reset">Reset place and size</button><button id="close">Close pane-pal</button></footer>
+<nav role="tablist" aria-label="Settings"></nav>
+<main></main>
+<footer><p id="note" role="status"></p><button id="reset">Reset this page</button><button id="close">Close pane-pal</button></footer>
 <script>
-const byId = id => document.getElementById(id);
-const fields = [...document.querySelectorAll('input,select')];
-let wantedVoice = '';
+// Each page is a list of settings by name, or a function that adds something special.
+const PAGES = {
+  Window: [
+    ['check', 'dock', 'Attach to the Claude window'], ['check', 'on_top', 'Always on top when not attached'], ['check', 'locked', 'Lock position'],
+    placement,
+    ['range', 'width', 'Width'], ['range', 'height', 'Height'], ['range', 'scale', 'Size %'], ['range', 'opacity', 'Opacity %'],
+    ['select', 'background', 'Background', { transparent: 'Transparent', dark: 'Dark', light: 'Light', custom: 'My color' }],
+    ['color', 'background_color', 'My color'],
+  ],
+  Avatar: [models],
+  Look: [looks],
+  Camera: [
+    note('On the avatar: Shift + drag turns the camera, Ctrl + scroll changes the distance.'),
+    ['range', 'camera_distance', 'Distance', .01], ['range', 'camera_y_offset', 'Height', .01], ['range', 'camera_x_offset', 'Sideways', .01],
+    ['range', 'camera_yaw', 'Turn °'], ['range', 'camera_tilt', 'Tilt °'], ['range', 'camera_fov', 'Field of view °'],
+    ['range', 'exposure', 'Brightness', .01],
+  ],
+  Motion: [
+    ['checks', { idle_breathing: 'Breathing', idle_blink: 'Blinking', idle_sway: 'Swaying and fidgets', relaxed_arms: 'Relaxed arms',
+      idle_bored_face: 'Bored face when idle', look_at_cursor: 'Look at the cursor', click_interactions: 'React to clicks',
+      vfx_enabled: 'Anime effects', idle_sleep_enabled: 'Fall asleep when idle', idle_sleep_snore: 'Snore' }],
+    ['range', 'idle_sleep_delay_s', 'Asleep after (s)'],
+    ['select', 'default_expression', 'Resting face', faces()],
+    acts('Try', [['Headpat', 'headpat'], ['Poke', 'poke'], ['Sleep', 'sleep'], ['Wake up', 'wake']]),
+    acts('Gestures', ['wave', 'nod', 'shake', 'bow', 'cheer'].map(g => [g, 'gesture', g])),
+    animations,
+  ],
+  Voice: [
+    ['check', 'speak', 'Read replies aloud'], ['check', 'strip_code', 'Skip code blocks'],
+    ['select', 'speech_mode', 'Read', { full: 'The whole reply', first: 'The first two sentences', smart: 'A short summary (Ollama)' }],
+    ['select', 'language', 'Language', { auto: 'Match each sentence', tr: 'Always Turkish', en: 'Always English' }],
+    ['range', 'volume', 'Volume %'], ['range', 'rate', 'Speed %'], ['range', 'pitch', 'Pitch (semitones)', .5],
+    heading('Online voices'),
+    ['check', 'online', 'Use Microsoft online voices'], onlineHint,
+    ['select', 'voice_tr', 'Turkish voice', edge], ['select', 'voice_en', 'English voice', edge],
+    heading('Installed voices'),
+    ['select', 'voice', 'Voice', { '': 'Match the language' }],
+    trial('say', 'Merhaba! Sesim nasıl geliyor?', 'Speak', ['Stop', 'hush']),
+  ],
+  Lips: [
+    note('How the mouth follows the online voices. Installed voices only use the first three.'),
+    ['range', 'tts_lip_scale', 'Openness', .01], ['range', 'tts_lip_attack', 'Opening speed', .5], ['range', 'tts_lip_release', 'Closing speed', .5],
+    ['range', 'lip_smoothing', 'Smoothing', .01], ['range', 'lip_gate', 'Silence gate', .005], ['range', 'lip_max_stack', 'Widest mouth', .01],
+    trial('say', 'Hello! Watch my lips while I say this sentence.', 'Speak', ['Stop', 'hush']),
+  ],
+  Emotions: [
+    note('A model in Ollama on this computer reads each reply and picks her face. Nothing leaves the machine.'),
+    () => el('p', { id: 'ollama_hint', style: 'color:var(--warn)' }),
+    ['check', 'emotions', 'React to replies'],
+    ['select', 'emotion_model', 'Ollama model', { '': 'First installed' }],
+    ['range', 'emotion_strength', 'Strength', .01], ['range', 'emotion_hold_s', 'Hold (s)', .5],
+    acts('Preview', Object.entries(faces()).slice(1).map(([id, name]) => [name, 'react', id])),
+    trial('feel', 'Awesome! Everything compiled cleanly on the first try!', 'Classify'),
+  ],
+};
+let opts, state, api, page = 'Window', wantedVoice = '';
+const fields = {}; // setting name -> its controls
+const redraws = []; // what the special parts do with fresh state
+const by = id => document.getElementById(id);
+function el(tag, props = {}, ...kids) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids);
+  return node;
+}
+function faces() { return { neutral: 'Neutral', happy: 'Happy', relaxed: 'Relaxed', surprised: 'Surprised', sad: 'Sad', angry: 'Angry' }; }
+function edge() { return Object.fromEntries(opts.choices.voice_tr.map(v => [v, v.replace(/^(\w+-\w+)-(\w+?)(Multilingual)?Neural$/, (_, lang, name, multi) => `${name} (${multi ? 'multilingual' : lang})`)])); }
+function heading(text) { return () => el('h3', { textContent: text }); }
+function note(text) { return () => el('p', { textContent: text }); }
+function onlineHint() {
+  return el('p', { textContent: `${opts.online_ready ? '' : 'Needs one package: python -m pip install edge-tts. '}Better voices, Turkish included. Sends the text it reads to Microsoft.` });
+}
+function acts(title, list) {
+  return () => el('div', {}, el('h3', { textContent: title }), el('div', { className: 'buttons' },
+    ...list.map(([text, kind, value = '']) => el('button', { textContent: text, onclick: () => api.act(kind, value) }))));
+}
+function trial(kind, text, label, extra) {
+  return () => {
+    const input = el('input', { className: 'text', value: text, ariaLabel: 'Text to try' });
+    const row = el('div', { className: 'line' }, input, el('button', { textContent: label, onclick: () => api.act(kind, input.value) }));
+    if (extra) row.append(el('button', { textContent: extra[0], onclick: () => api.act(extra[1]) }));
+    return row;
+  };
+}
+
+function control(kind, key, label, extra) {
+  const send = value => { state.values[key] = value; show(key); api.set(key, value); };
+  if (kind === 'check') {
+    const box = el('input', { type: 'checkbox', id: key, onchange: () => send(box.checked) });
+    fields[key] = [box];
+    return el('label', { className: 'check' }, box, label);
+  }
+  const row = el('div', { className: 'row' }, el('label', { htmlFor: key, textContent: label }));
+  if (kind === 'range') {
+    const [min, max] = opts.ranges[key];
+    const slider = el('input', { type: 'range', id: key, min, max, step: extra ?? 1, oninput: () => send(+slider.value) });
+    const exact = el('input', { type: 'number', min, max, step: extra ?? 1, ariaLabel: `${label}, exact`,
+      onchange: () => { if (exact.value !== '') send(Math.min(max, Math.max(min, +exact.value))); show(key, true); } });
+    slider.ondblclick = () => send(opts.defaults[key]);
+    slider.title = 'Double-click for the default';
+    fields[key] = [slider, exact];
+    row.append(slider, exact);
+  } else if (kind === 'color') {
+    const color = el('input', { type: 'color', id: key, oninput: () => send(color.value) });
+    fields[key] = [color];
+    row.append(color);
+  } else {
+    const list = el('select', { id: key, onchange: () => { if (key === 'voice') wantedVoice = list.value; send(list.value); } });
+    for (const [value, text] of Object.entries(typeof extra === 'function' ? extra() : extra)) list.add(new Option(text, value));
+    fields[key] = [list];
+    row.append(list);
+  }
+  return row;
+}
+function show(key, force) {
+  for (const f of fields[key] ?? []) {
+    if (f.type === 'checkbox') f.checked = state.values[key];
+    else if (force || f !== document.activeElement || f.type === 'range') f.value = state.values[key];
+  }
+}
+
+function placement() {
+  const x = el('input', { type: 'number', ariaLabel: 'Pixels from the left' });
+  const y = el('input', { type: 'number', ariaLabel: 'Pixels from the top' });
+  x.onchange = y.onchange = () => api.move(+x.value, +y.value);
+  const go = (fx, fy) => {
+    const p = state.place;
+    api.move(Math.round((p.w - p.own_w) * fx), Math.round((p.h - p.own_h) * fy)).then(refresh);
+  };
+  const names = [['Top left', '↖'], ['Top', '↑'], ['Top right', '↗'], ['Left', '←'], ['Center', '•'], ['Right', '→'], ['Bottom left', '↙'], ['Bottom', '↓'], ['Bottom right', '↘']];
+  const anchors = el('div', { className: 'anchors' }, ...names.map(([title, arrow], i) =>
+    el('button', { textContent: arrow, title, ariaLabel: title, onclick: () => go(i % 3 / 2, Math.floor(i / 3) / 2) })));
+  const where = el('p');
+  redraws.push(() => {
+    if (document.activeElement !== x) x.value = state.place.x;
+    if (document.activeElement !== y) y.value = state.place.y;
+    where.textContent = state.place.docked ? 'Pixels from the top left of the Claude window.' : 'Pixels from the top left of the screen she is on.';
+  });
+  return el('div', {}, el('h3', { textContent: 'Position' }), where,
+    el('div', { className: 'line', style: 'align-items:center;gap:14px;margin-bottom:16px' }, anchors, el('label', {}, 'X ', x), el('label', {}, 'Y ', y)));
+}
+
+function uploader(kind, ext, then) {
+  const input = el('input', { type: 'file', accept: ext, hidden: true, multiple: true, onchange: () => { send([...input.files]); input.value = ''; } });
+  const box = el('div', { className: 'drop' }, `Drop a ${ext} file here, or `, el('button', { textContent: 'Choose a file', onclick: () => input.click() }), input);
+  async function send(list) {
+    for (const file of list) {
+      say(`Adding ${file.name}…`);
+      try {
+        const answer = await fetch(`${state.files}/${kind}/${encodeURIComponent(file.name)}`, { method: 'PUT', body: file });
+        const text = await answer.text();
+        if (!answer.ok) { say(`${file.name}: ${text}`); continue; }
+        say('');
+        await then?.(text);
+      } catch { say(`${file.name}: the upload failed`); }
+    }
+    refresh();
+  }
+  box.ondragover = e => { e.preventDefault(); box.classList.add('over'); };
+  box.ondragleave = () => box.classList.remove('over');
+  box.ondrop = e => { e.preventDefault(); box.classList.remove('over'); send([...e.dataTransfer.files]); };
+  return box;
+}
+// Rebuilds a list only when what it shows has changed, so a click never lands on a replaced button.
+function listOf(what, draw) {
+  const list = el('div', { className: 'list' });
+  let last = '';
+  redraws.push(() => {
+    const now = JSON.stringify(what());
+    if (now !== last) { last = now; list.replaceChildren(...draw()); }
+  });
+  return list;
+}
+const size = bytes => `${(bytes / 1048576).toFixed(1)} MB`;
+const remover = (kind, name) => el('button', { textContent: 'Remove', onclick: () => {
+  if (confirm(`Delete ${name} from pane-pal? Your original file is not touched.`)) api.remove(kind, name).then(refresh);
+} });
+function models() {
+  const use = name => api.set('model', name).then(refresh);
+  return el('div', {},
+    uploader('models', '.vrm', use),
+    listOf(() => [state.models, state.values.model], () => [{ name: '' }, ...state.models].map(m => el('div', { className: 'item' },
+      el('span', { className: 'name', textContent: m.name || 'Bundled avatar' }), el('small', { textContent: m.name ? size(m.bytes) : '' }),
+      m.name === state.values.model ? el('button', { textContent: 'In use', disabled: true }) : el('button', { textContent: 'Use', onclick: () => use(m.name) }),
+      ...(m.name ? [remover('models', m.name)] : [])))),
+    el('p', { textContent: 'Free models: hub.vroid.com. Check the license of each one.' }));
+}
+function animations() {
+  return el('div', {}, el('h3', { textContent: 'Animations' }), uploader('animations', '.vrma'),
+    listOf(() => state.animations, () => state.animations.map(a => el('div', { className: 'item' },
+      el('span', { className: 'name', textContent: a.name }),
+      el('button', { textContent: 'Play', onclick: () => api.act('animation', { name: a.name, loop: false }) }),
+      el('button', { textContent: 'Loop', onclick: () => api.act('animation', { name: a.name, loop: true }) }),
+      remover('animations', a.name)))),
+    el('button', { textContent: 'Stop animation', onclick: () => api.act('stop') }));
+}
+function looks() {
+  const mine = () => state.values.appearance[state.look.model] ?? { materials: {}, hidden_meshes: [] };
+  const colors = listOf(() => [state.look.model, state.look.materials], () => state.look.materials.map(m => {
+    const color = el('input', { type: 'color', ariaLabel: m.name, value: mine().materials[m.key] ?? m.defaultColor, oninput: () => api.restyle('material', m.key, color.value) });
+    return el('div', { className: 'item' }, el('small', { textContent: m.category }), el('span', { className: 'name', textContent: m.name }), color,
+      el('button', { textContent: 'Original', onclick: () => { color.value = m.defaultColor; api.restyle('material', m.key, null); } }));
+  }));
+  const parts = listOf(() => [state.look.model, state.look.meshes.map(m => m.key), mine().hidden_meshes], () => [el('div', { className: 'buttons' },
+    ...state.look.meshes.map(m => {
+      const visible = !mine().hidden_meshes.includes(m.key);
+      return el('button', { className: 'part', textContent: m.name, ariaPressed: String(visible), onclick: () => api.restyle('mesh', m.key, !visible).then(refresh) });
+    }))]);
+  const title = el('p');
+  redraws.push(() => { title.textContent = `Editing ${state.look.model || 'the avatar'}. Colors are multiplied with the texture, so they show best on light ones.`; });
+  return el('div', {}, title, el('button', { textContent: 'Reset look', onclick: () => api.reset_look().then(() => {
+    for (const [i, m] of state.look.materials.entries()) colors.querySelectorAll('input')[i].value = m.defaultColor;
+    refresh();
+  }) }), el('h3', { textContent: 'Parts' }), parts, el('h3', { textContent: 'Colors' }), colors);
+}
+
+let own = ''; // a message from this page, shown over the avatar's
+function say(text) { own = text; by('note').textContent = own || state.note; }
+function open(name) {
+  page = name;
+  for (const b of document.querySelectorAll('nav button')) b.ariaSelected = String(b.textContent === name);
+  for (const s of document.querySelectorAll('section')) s.hidden = s.id !== `page-${name}`;
+  document.querySelector('main').scrollTop = 0;
+  by('reset').hidden = !resettable().length;
+}
+const resettable = () => PAGES[page].flatMap(p => !Array.isArray(p) ? [] : p[0] === 'checks' ? Object.keys(p[1]) : [p[1]]);
+async function refresh() {
+  state = JSON.parse(await api.settings());
+  for (const key in fields) show(key);
+  if (fields.voice) fields.voice[0].value = wantedVoice = state.values.voice;
+  for (const redraw of redraws) redraw();
+  by('note').textContent = own || state.note;
+}
 function listVoices() {
-  const select = byId('voice');
+  const select = fields.voice[0];
   while (select.options.length > 1) select.remove(1);
   for (const v of speechSynthesis.getVoices()) select.add(new Option(`${v.name} (${v.lang})`, v.name));
   select.value = wantedVoice;
 }
-async function refresh() {
-  const s = JSON.parse(await pywebview.api.settings());
-  for (const f of fields) {
-    if (f === document.activeElement && f.type !== 'checkbox') continue;
-    if (f.type === 'checkbox') f.checked = s[f.id]; else f.value = s[f.id];
-  }
-  wantedVoice = s.voice;
-  byId('online').disabled = !s.online_ready && !s.online;
-  if (!s.online_ready) byId('online_hint').textContent = 'Needs one package: python -m pip install edge-tts. Sends the text of each reply to Microsoft.';
-  byId('note').textContent = s.note;
+async function listOllama() {
+  const found = JSON.parse(await api.ollama_models());
+  const saved = state.values.emotion_model;
+  for (const m of new Set(saved ? [saved, ...found] : found)) fields.emotion_model[0].add(new Option(m, m));
+  by('ollama_hint').textContent = found.length ? '' : 'Ollama is not running, or has no models. Start it and open this window again.';
+  show('emotion_model');
 }
-for (const f of fields) f.addEventListener(f.type === 'range' ? 'input' : 'change', () => {
-  if (f.id === 'voice') wantedVoice = f.value;
-  pywebview.api.set(f.id, f.type === 'checkbox' ? f.checked : f.value);
+function build() {
+  for (const [name, parts] of Object.entries(PAGES)) {
+    document.querySelector('nav').append(el('button', { textContent: name, role: 'tab', onclick: () => open(name) }));
+    const section = el('section', { id: `page-${name}` }, el('h2', { textContent: name }));
+    for (const part of parts) {
+      if (typeof part === 'function') section.append(part());
+      else if (part[0] === 'checks') section.append(el('div', { className: 'checks' }, ...Object.entries(part[1]).map(([k, text]) => control('check', k, text))));
+      else section.append(control(...part));
+    }
+    document.querySelector('main').append(section);
+  }
+  fields.online[0].disabled = !opts.online_ready && !state.values.online;
+}
+by('reset').onclick = () => {
+  const keys = resettable();
+  (page === 'Window' ? api.reset_place().then(() => api.reset(keys)) : api.reset(keys)).then(refresh);
+};
+by('close').onclick = () => pywebview.api.close();
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => e.preventDefault());
+window.addEventListener('pywebviewready', async () => {
+  api = pywebview.api;
+  opts = JSON.parse(await api.options());
+  state = JSON.parse(await api.settings());
+  build();
+  await refresh();
+  speechSynthesis.onvoiceschanged = listVoices;
+  listVoices();
+  open(page);
+  setInterval(refresh, 700);
+  void listOllama();
 });
-byId('reset').onclick = () => pywebview.api.reset_place().then(refresh);
-byId('close').onclick = () => pywebview.api.close();
-speechSynthesis.onvoiceschanged = listVoices;
-window.addEventListener('pywebviewready', async () => { await refresh(); listVoices(); setInterval(refresh, 1000); });
 </script></body></html>

@@ -14,6 +14,10 @@ export const DEFAULT_SETTINGS = {
   exposure: 1.05,
   camera_distance: 1.25,
   camera_y_offset: 0.0,
+  camera_x_offset: 0.0,
+  camera_yaw: 0,
+  camera_tilt: 0,
+  camera_fov: 28,
   idle_breathing: true,
   idle_blink: true,
   idle_sway: true,
@@ -352,8 +356,20 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
 
   function applyCameraFraming() {
     const targetY = baseFrameTarget.y + settings.camera_y_offset;
-    controls.target.set(baseFrameTarget.x, targetY, baseFrameTarget.z);
-    camera.position.set(baseFrameTarget.x, targetY + 0.06, settings.camera_distance);
+    const yaw = THREE.MathUtils.degToRad(settings.camera_yaw);
+    const tilt = THREE.MathUtils.degToRad(settings.camera_tilt);
+    const side = settings.camera_x_offset;
+    const x = baseFrameTarget.x + Math.cos(yaw) * side;
+    const z = baseFrameTarget.z - Math.sin(yaw) * side;
+    const d = settings.camera_distance;
+    controls.target.set(x, targetY, z);
+    camera.position.set(
+      x + Math.sin(yaw) * Math.cos(tilt) * d,
+      targetY + 0.06 + Math.sin(tilt) * d,
+      z + Math.cos(yaw) * Math.cos(tilt) * d
+    );
+    camera.fov = settings.camera_fov;
+    camera.updateProjectionMatrix();
     controls.update();
   }
 

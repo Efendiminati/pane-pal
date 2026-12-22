@@ -1,6 +1,6 @@
 {
   "name": "pane-pal",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A live 3D anime companion that sits on the Claude window, reads replies aloud and acts out what Claude Code is doing: thinks while reading, types while editing, talks when a reply lands, gets bored and falls asleep when left alone.",
   "license": "MIT"
 }
