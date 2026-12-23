@@ -25,6 +25,16 @@ export const DEFAULT_SETTINGS = {
   idle_sleep_delay_s: 30,
   idle_sleep_snore: true,
   idle_bored_face: true,
+  anim_wake: false,
+  anim_thinking: true,
+  anim_working: true,
+  anim_speaking: true,
+  anim_glance: true,
+  anim_look_around: true,
+  anim_tilt: true,
+  anim_stretch: true,
+  anim_shift: true,
+  anim_hands: true,
   vfx_enabled: true,
   look_at_cursor: true,
   click_interactions: true,
@@ -163,7 +173,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     forcedSleep = false;
     snoreSynth.stop();
     // Deeply asleep -> stretch + yawn on the way up (a gesture started right after overrides it)
-    if (sleepWeight > 0.6 && !activeGesture && !currentAction) {
+    if (settings.anim_wake && sleepWeight > 0.6 && !activeGesture && !currentAction) {
       activeGesture = { name: 'wake', startedAt: performance.now(), durationMs: 1900 };
     }
     if (isSleeping) setSleepingFlag(false);
@@ -624,7 +634,8 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   function updateMotion(dt) {
     const k = Math.min(1, dt * 3.2);
     for (const s of Object.keys(stateW)) {
-      stateW[s] += ((agentState === s ? 1 : 0) - stateW[s]) * k;
+      const on = agentState === s && settings[`anim_${s}`] !== false;
+      stateW[s] += ((on ? 1 : 0) - stateW[s]) * k;
     }
 
     // Idle fidgets: one small action every 7-15 s while nothing else is going on
@@ -634,16 +645,18 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     if (idleAction) {
       idleAction.age += dt;
       const env = envelope(idleAction.age, idleAction.dur, 0.45, 0.6);
-      idleActionW = calm ? env : Math.max(0, idleActionW - dt * 3);
-      if (idleAction.age >= idleAction.dur || (!calm && idleActionW <= 0)) {
+      const playing = calm && settings[`anim_${idleAction.name}`];
+      idleActionW = playing ? env : Math.max(0, idleActionW - dt * 3);
+      if (idleAction.age >= idleAction.dur || (!playing && idleActionW <= 0)) {
         idleAction = null;
         idleActionW = 0;
         idleActionTimer = 7 + Math.random() * 8;
       }
     } else if (calm) {
       idleActionTimer -= dt;
-      if (idleActionTimer <= 0) {
-        const name = IDLE_ACTIONS[Math.floor(Math.random() * IDLE_ACTIONS.length)];
+      const enabled = IDLE_ACTIONS.filter((a) => settings[`anim_${a}`]);
+      if (idleActionTimer <= 0 && enabled.length) {
+        const name = enabled[Math.floor(Math.random() * enabled.length)];
         const dur = name === 'look_around' ? 3.4 : name === 'stretch' ? 2.8 : 2.2 + Math.random() * 0.8;
         idleAction = { name, age: 0, dur, side: Math.random() < 0.5 ? -1 : 1 };
       }

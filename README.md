@@ -76,7 +76,7 @@ Her frames in `ascii/girl.json` are made from pictures of the 3D avatar by `tool
 | Avatar | add your own `.vrm` models and switch between them |
 | Look | tint each material, show or hide each part, saved per model |
 | Camera | distance, height, sideways, turn, tilt, field of view, brightness |
-| Motion | breathing, blinking, fidgets, sleep, effects, resting face, gestures, your own `.vrma` animations |
+| Motion | breathing, blinking, fidgets, a switch for each move, sleep, effects, resting face, gestures, your own `.vrma` animations |
 | Voice | what is read, language, voices, volume, speed, pitch |
 | Lips | openness, opening and closing speed, smoothing, silence gate, widest mouth |
 | Emotions | faces picked from the words of each reply, or by a local Ollama model |
@@ -100,7 +100,7 @@ The Voice page sets what she reads:
 
 ## How it works
 
-Mods have no DOM or WebGL, so the avatar runs in its own window: `window/main.py` opens a frameless, transparent pywebview window that renders the VRM live with three.js and `@pixiv/three-vrm` (procedural animation: state blending, idle fidgets, bored face, sleep, wake yawn). The mod's hooks write the current state and the last reply to a small JSON file in the plugin's data folder, and the window reads it four times a second. Settings are kept beside it in `window.json`, uploaded models and animations in `models/` and `animations/`; the window serves those to its own pages on a loopback port behind a random path.
+Mods have no DOM or WebGL, so the avatar runs in its own window: `window/main.py` opens a frameless, transparent pywebview window that renders the VRM live with three.js and `@pixiv/three-vrm` (procedural animation: state blending, idle fidgets, bored face, sleep, optional wake yawn). The mod's hooks write the current state and the last reply to a small JSON file in the plugin's data folder, and the window reads it four times a second. Settings are kept beside it in `window.json`, uploaded models and animations in `models/` and `animations/`; the window serves those to its own pages on a loopback port behind a random path.
 
 `viewer-src/` holds the page source; rebuild `window/viewer.js` with esbuild (`three`, `@pixiv/three-vrm`, `@pixiv/three-vrm-animation` installed):
 
