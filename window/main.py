@@ -8,6 +8,7 @@ One window per machine: a second launch exits at once, unless its files are newe
 import base64
 import ctypes
 import http.server
+import importlib.util
 import json
 import math
 import os
@@ -23,6 +24,7 @@ from ctypes import wintypes
 
 # Speech has to start without a click on the page first.
 os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--autoplay-policy=no-user-gesture-required")
+os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")  # pythonw has no console to draw them on
 
 import webview  # noqa: E402
 
@@ -71,6 +73,8 @@ DEFAULTS = {
     "voice": "",  # "" = pick an installed voice by language
     "online": False,  # Microsoft's online voices through edge-tts; sends the reply text out
     "voice_tr": "tr-TR-EmelNeural", "voice_en": "en-US-EmmaMultilingualNeural",
+    "local": False,  # Supertonic voices, made on this computer; used before the online ones
+    "local_voice_tr": "F5", "local_voice_en": "F5",
     "volume": 90,
     "rate": 100,
     "pitch": 0.0,  # semitones
@@ -98,6 +102,7 @@ EDGE_VOICES = (
     "en-US-BrianMultilingualNeural", "en-US-AnaNeural", "en-US-AriaNeural", "en-US-JennyNeural",
     "en-US-GuyNeural", "en-GB-SoniaNeural", "en-GB-RyanNeural",
 )
+LOCAL_VOICES = tuple(f"{kind}{n}" for kind in "FM" for n in range(1, 6))
 CHOICES = {
     "background": ("transparent", "dark", "light", "custom"),
     "default_expression": EMOTIONS,
@@ -105,6 +110,7 @@ CHOICES = {
     "reader": ("claude", "ollama"),
     "language": ("auto", "tr", "en"),
     "voice_tr": EDGE_VOICES, "voice_en": EDGE_VOICES,
+    "local_voice_tr": LOCAL_VOICES, "local_voice_en": LOCAL_VOICES,
 }
 PLACE = ("x", "y", "dock_dx", "dock_dy", "width", "height", "scale")
 COLOR = re.compile(r"#[0-9a-fA-F]{6}")
@@ -274,6 +280,69 @@ def ollama(path, body=None, timeout=3):
                                      {"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=timeout) as answer:
         return json.load(answer)
+
+
+def has_package(name):
+    return importlib.util.find_spec(name) is not None
+
+
+class LocalVoices:
+    """Supertonic 3, which speaks on this computer. The first use downloads its model in the background."""
+
+    def __init__(self, note):
+        self.note = note
+        self.lock = threading.Lock()
+        self.engine = None
+        self.fetching = False
+
+    def load(self):
+        with self.lock:
+            if not self.engine:
+                from supertonic import TTS
+
+                self.engine = TTS(auto_download=True)
+            return self.engine
+
+    def prepare(self):
+        """True when it can speak now. Otherwise starts the download, unless one is running."""
+        if self.engine:
+            return True
+        from supertonic.loader import get_cache_dir, has_all_onnx_modules
+
+        if not self.fetching and has_all_onnx_modules(get_cache_dir()):
+            return True
+        self.note("Downloading the Supertonic voices (about 400 MB). This can take several minutes.")
+        if not self.fetching:
+            self.fetching = True
+            threading.Thread(target=self.fetch, daemon=True).start()
+        return False
+
+    def fetch(self):
+        try:
+            self.load()
+            self.note("The Supertonic voices are ready.")
+        except Exception as err:
+            self.note(f"Could not get the Supertonic voices: {err}")
+        self.fetching = False
+
+    def say(self, text, lang, voice, pitch):
+        """MP3 bytes. Spoken slower and played faster (or the reverse), which moves only the pitch."""
+        import io
+
+        import numpy
+        import soundfile
+
+        engine = self.load()
+        ratio = 2 ** (pitch / 12)
+        with self.lock:
+            wave, _ = engine.synthesize(text, voice_style=engine.get_voice_style(voice_name=voice), lang=lang,
+                                        speed=max(0.7, min(2.0, 1.05 / ratio)))
+        wave = numpy.asarray(wave).squeeze()
+        if pitch:
+            wave = numpy.interp(numpy.arange(0, len(wave) - 1, ratio), numpy.arange(len(wave)), wave)
+        out = io.BytesIO()
+        soundfile.write(out, wave, engine.sample_rate, format="MP3")
+        return out.getvalue()
 
 
 class Settings:
@@ -525,6 +594,7 @@ class Api:
         self._look = {"model": "", "materials": [], "meshes": []}
         self._action = {"id": 0}
         self._files = ""
+        self._local = LocalVoices(self.note)
 
     def state(self):
         try:
@@ -543,12 +613,8 @@ class Api:
 
     def options(self):
         """What the settings page needs once: limits, choices and defaults."""
-        try:
-            import edge_tts  # noqa: F401
-            online = True
-        except ImportError:
-            online = False
-        return json.dumps({"ranges": RANGES, "choices": CHOICES, "defaults": DEFAULTS, "online_ready": online})
+        return json.dumps({"ranges": RANGES, "choices": CHOICES, "defaults": DEFAULTS,
+                           "online_ready": has_package("edge_tts"), "local_ready": has_package("supertonic")})
 
     def ollama_models(self):
         """Takes a few seconds when Ollama is not running, so the page asks for it on its own."""
@@ -560,6 +626,8 @@ class Api:
     def set(self, key, value):
         if (value := clean(key, value)) is not None:
             self._settings.update({key: value})
+            if key == "local" and value:
+                self._try_local(self._local.prepare)  # so a download starts now, not at the first reply
 
     def reset(self, keys):
         self._settings.update({k: DEFAULTS[k] for k in keys if k in DEFAULTS and k != "appearance"})
@@ -633,8 +701,20 @@ class Api:
     def note(self, text):
         self._note = str(text)[:200]
 
+    def _try_local(self, work):
+        try:
+            return work()
+        except Exception as err:
+            self.note(f"Supertonic voice failed: {err}")
+            return None
+
     def tts(self, text, lang):
-        """MP3 of the text as base64, or "" when the online voice cannot be used."""
+        """MP3 of the text as base64, or "" to use an installed voice."""
+        if self._settings["local"]:  # never falls back to the online voices: those send the text out
+            voice = self._settings["local_voice_tr" if lang == "tr" else "local_voice_en"]
+            mp3 = self._try_local(lambda: self._local.prepare()
+                                  and self._local.say(text, lang, voice, self._settings["pitch"]))
+            return base64.b64encode(mp3).decode() if mp3 else ""
         if not self._settings["online"]:
             return ""
         try:

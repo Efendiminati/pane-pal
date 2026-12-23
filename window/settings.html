@@ -75,6 +75,9 @@ const PAGES = {
     note('For the short retelling, Claude says long replies in a few spoken sentences; each one is a small request on your Claude plan. Short replies are read as they are.'),
     ['select', 'language', 'Language', { auto: 'Match each sentence', tr: 'Always Turkish', en: 'Always English' }],
     ['range', 'volume', 'Volume %'], ['range', 'rate', 'Speed %'], ['range', 'pitch', 'Pitch (semitones)', .5],
+    heading('Supertonic voices'),
+    ['check', 'local', 'Use Supertonic voices'], localHint,
+    ['select', 'local_voice_tr', 'Turkish voice', supertonic], ['select', 'local_voice_en', 'English voice', supertonic],
     heading('Online voices'),
     ['check', 'online', 'Use Microsoft online voices'], onlineHint,
     ['select', 'voice_tr', 'Turkish voice', edge], ['select', 'voice_en', 'English voice', edge],
@@ -83,7 +86,7 @@ const PAGES = {
     trial('say', 'Merhaba! Sesim nasıl geliyor?', 'Speak', ['Stop', 'hush']),
   ],
   Lips: [
-    note('How the mouth follows the online voices. Installed voices only use the first three.'),
+    note('How the mouth follows the Supertonic and online voices. Installed voices only use the first three.'),
     ['range', 'tts_lip_scale', 'Openness', .01], ['range', 'tts_lip_attack', 'Opening speed', .5], ['range', 'tts_lip_release', 'Closing speed', .5],
     ['range', 'lip_smoothing', 'Smoothing', .01], ['range', 'lip_gate', 'Silence gate', .005], ['range', 'lip_max_stack', 'Widest mouth', .01],
     trial('say', 'Hello! Watch my lips while I say this sentence.', 'Speak', ['Stop', 'hush']),
@@ -112,6 +115,10 @@ function faces() { return { neutral: 'Neutral', happy: 'Happy', relaxed: 'Relaxe
 function edge() { return Object.fromEntries(opts.choices.voice_tr.map(v => [v, v.replace(/^(\w+-\w+)-(\w+?)(Multilingual)?Neural$/, (_, lang, name, multi) => `${name} (${multi ? 'multilingual' : lang})`)])); }
 function heading(text) { return () => el('h3', { textContent: text }); }
 function note(text) { return () => el('p', { textContent: text }); }
+function supertonic() { return Object.fromEntries(opts.choices.local_voice_tr.map(v => [v, `${v[0] === 'F' ? 'Female' : 'Male'} ${v[1]}`])); }
+function localHint() {
+  return el('p', { textContent: `${opts.local_ready ? '' : 'Needs one package: python -m pip install supertonic. '}Made on this computer, Turkish included; nothing is sent out. Turning it on downloads about 400 MB once. Used instead of the online voices when both are on.` });
+}
 function onlineHint() {
   return el('p', { textContent: `${opts.online_ready ? '' : 'Needs one package: python -m pip install edge-tts. '}Better voices, Turkish included. Sends the text it reads to Microsoft.` });
 }
@@ -301,6 +308,7 @@ function build() {
     document.querySelector('main').append(section);
   }
   fields.online[0].disabled = !opts.online_ready && !state.values.online;
+  fields.local[0].disabled = !opts.local_ready && !state.values.local;
 }
 by('reset').onclick = () => {
   const keys = resettable();
