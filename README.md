@@ -16,6 +16,7 @@ A little 3D anime companion for [Claude Code](https://code.claude.com). She sits
 | done with a reply | reads the reply aloud (or just talks for a few seconds with reading off) |
 | waiting on you | idles with a bored, half-lidded face |
 | left alone for 3 minutes | falls asleep (Zzz) |
+| up between midnight and 6 | tired: heavy eyes, slumped shoulders, yawns, nods off for a moment |
 | hitting a failed command | looks sad for a moment |
 
 Subagent activity is ignored; only the main conversation moves her. The mod only observes tool calls and never blocks one.
@@ -76,7 +77,7 @@ Her frames in `ascii/girl.json` are made from pictures of the 3D avatar by `tool
 | Avatar | add your own `.vrm` models and switch between them |
 | Look | tint each material, show or hide each part, saved per model |
 | Camera | distance, height, sideways, turn, tilt, field of view, brightness |
-| Motion | breathing, blinking, fidgets, a switch for each move, sleep, effects, resting face, gestures, your own `.vrma` animations |
+| Motion | breathing, blinking, fidgets, a switch for each move, sleep, tired nights, effects, resting face, gestures, your own `.vrma` animations |
 | Voice | what is read, language, voices, volume, speed, pitch |
 | Lips | openness, opening and closing speed, smoothing, silence gate, widest mouth |
 | Emotions | faces picked from the words of each reply, or by a local Ollama model |

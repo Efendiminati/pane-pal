@@ -102,6 +102,7 @@ const actions = {
   poke: () => engine.triggerPoke(),
   sleep: () => engine.forceSleep(),
   wake: () => engine.wake(),
+  tired: () => engine.previewTired(),
   say: text => { hush(); speak(text); },
   hush,
   feel: async text => feel(await digest(text)),

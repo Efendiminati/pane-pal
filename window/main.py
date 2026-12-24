@@ -58,7 +58,7 @@ DEFAULTS = {
     "camera_distance": 1.9, "camera_y_offset": -0.1, "camera_x_offset": 0.0,
     "camera_yaw": 0, "camera_tilt": 0, "camera_fov": 28,
     "idle_breathing": True, "idle_blink": True, "idle_sway": True, "relaxed_arms": True,
-    "idle_bored_face": True, "vfx_enabled": True, "look_at_cursor": True, "click_interactions": True,
+    "idle_bored_face": True, "tired_nights": True, "vfx_enabled": True, "look_at_cursor": True, "click_interactions": True,
     "idle_sleep_enabled": True, "idle_sleep_delay_s": 180, "idle_sleep_snore": False,
     "anim_wake": False, "anim_thinking": True, "anim_working": True, "anim_speaking": True,
     "anim_glance": True, "anim_look_around": True, "anim_tilt": True, "anim_stretch": True,

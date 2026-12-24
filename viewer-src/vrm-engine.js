@@ -25,6 +25,7 @@ export const DEFAULT_SETTINGS = {
   idle_sleep_delay_s: 30,
   idle_sleep_snore: true,
   idle_bored_face: true,
+  tired_nights: true,
   anim_wake: false,
   anim_thinking: true,
   anim_working: true,
@@ -630,6 +631,42 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   let sleepJerkTimer = 10;
   let gestureEnv = 0;
   let boredW = 0; // half-lidded, slightly droopy idle face
+  // Tired from midnight to 6 in the morning, by this computer's clock
+  let tiredW = 0;
+  let tiredPreviewUntil = 0;
+  let nod = 0; // 0 = head up .. 1 = nodded off for a moment
+  let yawnW = 0;
+  let lidW = 0;
+  let tiredAct = null; // { name: 'nod' | 'yawn', age, dur }
+  let tiredActTimer = 5;
+
+  function updateTired(dt) {
+    const late = (settings.tired_nights && new Date().getHours() < 6) || performance.now() < tiredPreviewUntil;
+    tiredW += ((late ? 1 : 0) - tiredW) * Math.min(1, dt * 0.8);
+    if (tiredW < 0.002 && !late) tiredW = 0;
+    const calm = tiredW > 0.5 && agentState === 'idle' && !lipTarget.active && !activeGesture && !currentAction &&
+      !reactionExpr && sleepWeight < 0.05;
+    let nodGoal = 0;
+    let yawnGoal = 0;
+    if (!calm) tiredAct = null;
+    else if (!tiredAct) {
+      tiredActTimer -= dt;
+      if (tiredActTimer <= 0) {
+        const name = Math.random() < 0.5 ? 'yawn' : 'nod';
+        tiredAct = { name, age: 0, dur: name === 'yawn' ? 3.4 : 4.2 };
+        tiredActTimer = 10 + Math.random() * 14;
+      }
+    } else {
+      tiredAct.age += dt;
+      const p = tiredAct.age / tiredAct.dur;
+      if (p >= 1) tiredAct = null;
+      // The head sinks slowly, then she catches herself
+      else if (tiredAct.name === 'nod') nodGoal = p < 0.8 ? smooth01(p / 0.75) : 0;
+      else yawnGoal = envelope(tiredAct.age, tiredAct.dur, 1.1, 0.9);
+    }
+    nod += (nodGoal - nod) * Math.min(1, dt * (nodGoal < nod ? 11 : 6));
+    yawnW += (yawnGoal - yawnW) * Math.min(1, dt * 8);
+  }
 
   function updateMotion(dt) {
     const k = Math.min(1, dt * 3.2);
@@ -961,6 +998,18 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       P.headX += -gazeY * 0.14 * awake;
     }
 
+    // Tired: slumped shoulders, heavy head, slow sway; now and then she nods off or yawns
+    if (tiredW > 0.001) {
+      const k = tiredW * awake;
+      P.spineX += 0.05 * k;
+      P.chestX += 0.03 * k;
+      P.lShZ -= 0.06 * k;
+      P.rShZ += 0.06 * k;
+      P.headX += (0.1 + 0.3 * nod - 0.2 * yawnW) * k;
+      P.neckZ += (0.13 + 0.07 * nod + Math.sin(t * 0.5) * 0.025) * k;
+      P.chestX -= 0.05 * yawnW * k;
+    }
+
     // Sleep pose blended over everything: limp arms, sinking head, dozing sway
     if (sleepWeight > 0.001) {
       const sb = Math.sin(t * 1.15);
@@ -1124,6 +1173,10 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       targetAa = Math.max(targetAa, 0.75 * yawn);
       targetOu = Math.max(targetOu, 0.3 * yawn);
     }
+    if (yawnW > 0.001) {
+      targetAa = Math.max(targetAa, 0.7 * yawnW);
+      targetOu = Math.max(targetOu, 0.3 * yawnW);
+    }
     const atkRate = Math.max(4, Math.min(40, Number(settings.tts_lip_attack ?? 18)));
     const relRate = Math.max(2, Math.min(35, Number(settings.tts_lip_release ?? 9.5)));
     const atk = Math.min(1, dt * atkRate);
@@ -1154,10 +1207,11 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       let blinkWeight = 0;
       if (blinkPhase > 0) {
         blinkPhase += dt;
-        const half = BLINK_DURATION * 0.5;
+        const blinkTime = BLINK_DURATION * (1 + 1.5 * tiredW); // tired eyes close slowly
+        const half = blinkTime * 0.5;
         if (blinkPhase < half) {
           blinkWeight = blinkPhase / half;
-        } else if (blinkPhase < BLINK_DURATION) {
+        } else if (blinkPhase < blinkTime) {
           blinkWeight = 1 - (blinkPhase - half) / half;
         } else {
           blinkPhase = 0;
@@ -1180,6 +1234,13 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       const lid = (0.4 + Math.max(0, Math.sin(elapsed * 0.37)) * 0.08) * boredW;
       finalBlink = lid + (1 - lid) * finalBlink;
     }
+    if (tiredW > 0.001) {
+      // Heavy lids in every state, open wider while she talks or reacts; a smile already narrows them
+      const busy = lipTarget.active || agentState === 'speaking' || reactionNow;
+      const heavy = Math.max(busy ? 0.35 : 0.64, 0.97 * nod, 0.9 * yawnW) * tiredW * Math.max(0, 1 - exprWeights.happy * 0.85);
+      lidW += (heavy - lidW) * Math.min(1, dt * 7);
+      finalBlink = Math.max(finalBlink, lidW);
+    } else lidW = 0;
     if (sleepWeight > 0.001) {
       finalBlink = Math.max(finalBlink, Math.min(1, sleepWeight * 1.15));
     }
@@ -1297,6 +1358,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     elapsed += dt;
 
     if (currentVrm) {
+      updateTired(dt);
       updateMotion(dt);
       updateLookAt(dt);
       if (currentAction && mixer) {
@@ -1362,6 +1424,11 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       reactionExpr = name;
       reactionIntensity = Math.max(0.1, Math.min(1, Number(strength) || 0.9));
       reactionUntil = performance.now() + Math.max(500, dur);
+    },
+    previewTired(ms = 25000) {
+      wakeUp();
+      tiredPreviewUntil = performance.now() + ms;
+      tiredActTimer = 3;
     },
     setAgentState(nextState) {
       const prev = agentState;
