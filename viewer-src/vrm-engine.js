@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from '@pixiv/three-vrm-animation';
 import { createAvatarVfx, createSnoreSynth } from './avatar-vfx.js';
+import { createEyebags } from './eyebags.js';
 
 export const GESTURE_PRESETS = ['wave', 'nod', 'shake', 'bow', 'cheer'];
 
@@ -121,6 +122,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   loader.register((parser) => new VRMLoaderPlugin(parser));
 
   let currentVrm = null;
+  const eyebags = createEyebags(scene);
   let currentModelLabel = '';
   const trackedMaterials = new Map();
   const trackedMeshes = new Map();
@@ -553,6 +555,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     applyPose(vrm, 0);
     vrm.update(0);
     frameAvatar(vrm);
+    eyebags.fit(vrm);
 
     const ver = vrm.meta?.metaVersion === '1' ? 'VRM 1.0' : 'VRM 0.x';
     const title = vrm.meta?.name || vrm.meta?.title || label;
@@ -1368,6 +1371,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       }
       updateExpressions(currentVrm, dt);
       currentVrm.update(dt);
+      eyebags.update(tiredW);
       updateBehaviorsAndVfx(dt);
     }
 
@@ -1495,6 +1499,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       canvas?.removeEventListener('pointerup', handleCanvasPointerUp);
       stopAnimation();
       scene.remove(lookTarget);
+      eyebags.clear();
       vfx.dispose();
       snoreSynth.dispose();
       ro.disconnect();
