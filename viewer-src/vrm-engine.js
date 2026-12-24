@@ -556,6 +556,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     vrm.update(0);
     frameAvatar(vrm);
     eyebags.fit(vrm);
+    findBrows(vrm);
 
     const ver = vrm.meta?.metaVersion === '1' ? 'VRM 1.0' : 'VRM 0.x';
     const title = vrm.meta?.name || vrm.meta?.title || label;
@@ -640,6 +641,23 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   let nod = 0; // 0 = head up .. 1 = nodded off for a moment
   let yawnW = 0;
   let lidW = 0;
+  // Worried brows over the sleepy smile: a VRoid face shape with no expression of its own
+  let brows = []; // [{ mesh, i }]
+  let browW = 0;
+  let browAdded = 0;
+  function findBrows(vrm) {
+    brows = [];
+    browAdded = 0;
+    vrm.scene.traverse((o) => {
+      for (const [name, i] of Object.entries(o.morphTargetDictionary || {})) {
+        if (name.endsWith('Fcl_BRW_Sorrow')) brows.push({ mesh: o, i });
+      }
+    });
+  }
+  function moveBrows(w) {
+    for (const { mesh, i } of brows) mesh.morphTargetInfluences[i] += w - browAdded;
+    browAdded = w;
+  }
   let tiredAct = null; // { name: 'nod' | 'yawn', age, dur }
   let tiredActTimer = 5;
 
@@ -1009,7 +1027,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       P.lShZ -= 0.06 * k;
       P.rShZ += 0.06 * k;
       P.headX += (0.1 + 0.3 * nod - 0.2 * yawnW) * k;
-      P.neckZ += (0.13 + 0.07 * nod + Math.sin(t * 0.5) * 0.025) * k;
+      P.neckZ += (0.1 + 0.07 * nod + Math.sin(t * 0.5) * 0.025) * k;
       P.chestX -= 0.05 * yawnW * k;
     }
 
@@ -1134,6 +1152,10 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
         } else if (sleepWeight > 0.15) {
           activeExpr = 'relaxed';
           activeGoal = 0.28 * sleepWeight;
+        } else if (tiredW > 0.5) {
+          // A soft, sleepy smile; less of it while her lips move
+          activeExpr = 'relaxed';
+          activeGoal = (agentState === 'speaking' ? 0.25 : 0.5) * tiredW;
         } else if (boredW > 0.01) {
           // Bored: brows droop a touch (the lids are lowered below, with the blink)
           activeExpr = 'sad';
@@ -1240,7 +1262,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     if (tiredW > 0.001) {
       // Heavy lids in every state, open wider while she talks or reacts; a smile already narrows them
       const busy = lipTarget.active || agentState === 'speaking' || reactionNow;
-      const heavy = Math.max(busy ? 0.35 : 0.64, 0.97 * nod, 0.9 * yawnW) * tiredW * Math.max(0, 1 - exprWeights.happy * 0.85);
+      const heavy = Math.max(busy ? 0.3 : 0.46, 0.97 * nod, 0.9 * yawnW) * tiredW * Math.max(0, 1 - exprWeights.happy * 0.85);
       lidW += (heavy - lidW) * Math.min(1, dt * 7);
       finalBlink = Math.max(finalBlink, lidW);
     } else lidW = 0;
@@ -1370,7 +1392,10 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
         applyPose(currentVrm, elapsed);
       }
       updateExpressions(currentVrm, dt);
+      moveBrows(0); // take last frame's off before the expressions are worked out
       currentVrm.update(dt);
+      browW += ((reactionExpr || manualExpr !== 'neutral' ? 0 : 0.35 * tiredW) - browW) * Math.min(1, dt * 6);
+      moveBrows(browW);
       eyebags.update(tiredW);
       updateBehaviorsAndVfx(dt);
     }

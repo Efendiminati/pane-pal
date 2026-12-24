@@ -16,7 +16,7 @@ A little 3D anime companion for [Claude Code](https://code.claude.com). She sits
 | done with a reply | reads the reply aloud (or just talks for a few seconds with reading off) |
 | waiting on you | idles with a bored, half-lidded face |
 | left alone for 3 minutes | falls asleep (Zzz) |
-| up between midnight and 6 | tired: heavy eyes with shadows under them, slumped shoulders, yawns, nods off for a moment |
+| up between midnight and 6 | tired: a sleepy smile, heavy eyes with soft shadows under them, slumped shoulders, yawns, nods off for a moment |
 | hitting a failed command | looks sad for a moment |
 
 Subagent activity is ignored; only the main conversation moves her. The mod only observes tool calls and never blocks one.

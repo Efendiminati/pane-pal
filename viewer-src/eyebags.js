@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 const EYE_GAP = 0.083; // between the eyes of the model the sizes below were drawn for, in meters
 const COLUMNS = 12;
-const STRENGTH = 0.52; // 1 looks like a black eye
+const STRENGTH = 0.13; // 1 looks like a black eye
 
 // A crescent along the lower lid that sags toward the nose. The patch takes its color away from the
 // skin (skin x (1 - patch)), so it looks right in any light and black means no change.
@@ -107,7 +107,7 @@ export function createEyebags(scene) {
       let missed = 0;
       // From the cheek up: a ray into the eye opening goes deep, so a row stays near the one below it
       for (let i = p.count - 1; i >= 0; i--) {
-        const x = eye.x + p.getX(i) * size;
+        const x = eye.x + (p.getX(i) - (k ? 0.003 : -0.003)) * size; // a little toward the nose
         const y = eye.y + (p.getY(i) - 0.0195) * size;
         ray.set(group.localToWorld(new THREE.Vector3(x, y, eye.z + from)), dir);
         const hit = ray.intersectObjects(face, false)[0];
