@@ -423,9 +423,9 @@ def is_shown(hwnd):
 class Placer(threading.Thread):
     """Owns where the avatar window is: docking, dragging, size, stacking and the clear background."""
 
-    def __init__(self, window, settings):
+    def __init__(self, window, settings, close):
         super().__init__(daemon=True)
-        self.window, self.settings = window, settings
+        self.window, self.settings, self.close = window, settings, close
         self.drag = None
         self.claude = None
         self.was_docked = False
@@ -549,7 +549,7 @@ class Placer(threading.Thread):
             self.clear_background()
         claude = self.find_dock(slow)
         if self.was_docked and not claude:
-            self.window.destroy()  # Claude was closed; the next session opens her again
+            self.close()  # Claude was closed; the next session opens her again
             return False
         shown = not claude or is_shown(claude)
         if shown != self.visible:
@@ -589,7 +589,9 @@ class Api:
     def __init__(self, settings):
         self._settings = settings
         self._placer = None
+        self._window = None
         self._panel = None
+        self._closing = threading.Lock()
         self._note = ""
         self._look = {"model": "", "materials": [], "meshes": []}
         self._action = {"id": 0}
@@ -751,8 +753,13 @@ class Api:
         self._panel.events.closed += closed
 
     def close(self):
-        for window in list(webview.windows):
-            window.destroy()
+        """Only the avatar window, and only once: pywebview shows an error box when a window is closed twice."""
+        if self._closing.acquire(blocking=False):
+            self._window.destroy()
+
+    def _close_panel(self):
+        if self._panel:
+            self._panel.destroy()
 
 
 def claim():
@@ -812,10 +819,11 @@ def main():
         width=settings["width"], height=settings["height"], frameless=True, easy_drag=False,
         min_size=(100, 100), on_top=True, transparent=True, focus=False,
     )
-    api._placer = Placer(window, settings)
+    api._window = window
+    api._placer = Placer(window, settings, api.close)
     window.events.shown += api._placer.start
     threading.Thread(target=make_way, args=(guard, settings, api.close), daemon=True).start()
-    window.events.closed += api.close  # the settings window must not outlive her
+    window.events.closed += api._close_panel  # the settings window must not outlive her
     settings.update({"open": True})  # so the mod only asks Claude while someone is listening
     webview.start(http_server=True)
     if guard.fileno() != -1:  # not when a newer window took over
