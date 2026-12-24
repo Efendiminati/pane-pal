@@ -556,7 +556,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     vrm.update(0);
     frameAvatar(vrm);
     eyebags.fit(vrm);
-    findBrows(vrm);
+    findTiredShapes(vrm);
 
     const ver = vrm.meta?.metaVersion === '1' ? 'VRM 1.0' : 'VRM 0.x';
     const title = vrm.meta?.name || vrm.meta?.title || label;
@@ -641,22 +641,26 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   let nod = 0; // 0 = head up .. 1 = nodded off for a moment
   let yawnW = 0;
   let lidW = 0;
-  // Worried brows over the sleepy smile: a VRoid face shape with no expression of its own
-  let brows = []; // [{ mesh, i }]
-  let browW = 0;
-  let browAdded = 0;
-  function findBrows(vrm) {
-    brows = [];
-    browAdded = 0;
+  // Worried brows and a small mouth: VRoid face shapes that no expression of their own reaches
+  const TIRED_SHAPES = { Fcl_BRW_Sorrow: 0.35, Fcl_MTH_Small: 0.4 };
+  let tiredShapes = []; // [{ mesh, i, name, added }]
+  let tiredFaceW = 0;
+  function findTiredShapes(vrm) {
+    tiredShapes = [];
     vrm.scene.traverse((o) => {
-      for (const [name, i] of Object.entries(o.morphTargetDictionary || {})) {
-        if (name.endsWith('Fcl_BRW_Sorrow')) brows.push({ mesh: o, i });
+      for (const [key, i] of Object.entries(o.morphTargetDictionary || {})) {
+        const name = Object.keys(TIRED_SHAPES).find((n) => key.endsWith(n));
+        if (name) tiredShapes.push({ mesh: o, i, name, added: 0 });
       }
     });
   }
-  function moveBrows(w) {
-    for (const { mesh, i } of brows) mesh.morphTargetInfluences[i] += w - browAdded;
-    browAdded = w;
+  function moveTiredShapes(w) {
+    const closed = 1 - Math.min(1, (lipAa + lipIh + lipOu) * 4); // moving lips keep their own shape
+    for (const s of tiredShapes) {
+      const next = w * TIRED_SHAPES[s.name] * (s.name === 'Fcl_MTH_Small' ? closed : 1);
+      s.mesh.morphTargetInfluences[s.i] += next - s.added;
+      s.added = next;
+    }
   }
   let tiredAct = null; // { name: 'nod' | 'yawn', age, dur }
   let tiredActTimer = 5;
@@ -1153,9 +1157,9 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
           activeExpr = 'relaxed';
           activeGoal = 0.28 * sleepWeight;
         } else if (tiredW > 0.5) {
-          // A soft, sleepy smile; less of it while her lips move
+          // A hint of a sleepy smile; less of it while her lips move
           activeExpr = 'relaxed';
-          activeGoal = (agentState === 'speaking' ? 0.25 : 0.5) * tiredW;
+          activeGoal = (agentState === 'speaking' ? 0.06 : 0.1) * tiredW;
         } else if (boredW > 0.01) {
           // Bored: brows droop a touch (the lids are lowered below, with the blink)
           activeExpr = 'sad';
@@ -1392,10 +1396,10 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
         applyPose(currentVrm, elapsed);
       }
       updateExpressions(currentVrm, dt);
-      moveBrows(0); // take last frame's off before the expressions are worked out
+      moveTiredShapes(0); // take last frame's off before the expressions are worked out
       currentVrm.update(dt);
-      browW += ((reactionExpr || manualExpr !== 'neutral' ? 0 : 0.35 * tiredW) - browW) * Math.min(1, dt * 6);
-      moveBrows(browW);
+      tiredFaceW += ((reactionExpr || manualExpr !== 'neutral' ? 0 : tiredW) - tiredFaceW) * Math.min(1, dt * 6);
+      moveTiredShapes(tiredFaceW);
       eyebags.update(tiredW);
       updateBehaviorsAndVfx(dt);
     }
