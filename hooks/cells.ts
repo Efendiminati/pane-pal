@@ -1,5 +1,5 @@
 // A picture made of terminal characters, and how the terminal's Raster wants it packed.
-export type Pose = 'idle' | 'thinking' | 'working' | 'speaking' | 'happy' | 'sad' | 'sleep'
+export type Pose = 'idle' | 'thinking' | 'working' | 'speaking' | 'happy' | 'sad' | 'surprised' | 'angry' | 'relaxed' | 'tired' | 'sleep'
 export type Cell = { glyph: string; color: number; back?: number }
 export type Grid = { columns: number; rows: number; cells: Cell[] }
 const OWN = 0x01000000 // the terminal's own color
