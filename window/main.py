@@ -55,6 +55,7 @@ DEFAULTS = {
     "model": "",  # "" = the bundled one
     "appearance": {},  # {model: {"materials": {name: "#rrggbb"}, "hidden_meshes": [name]}}
     "exposure": 1.0,
+    "ascii": False, "ascii_detail": 34,  # drawn out of characters, this many lines tall
     "camera_distance": 1.9, "camera_y_offset": -0.1, "camera_x_offset": 0.0,
     "camera_yaw": 0, "camera_tilt": 0, "camera_fov": 28,
     "idle_breathing": True, "idle_blink": True, "idle_sway": True, "relaxed_arms": True,
@@ -88,7 +89,7 @@ DEFAULTS = {
 }
 RANGES = {
     "width": (120, 1200), "height": (120, 1600), "scale": (50, 250), "opacity": (20, 100),
-    "exposure": (0.1, 2.5), "camera_distance": (0.5, 4.5), "camera_y_offset": (-1.5, 1.0),
+    "exposure": (0.1, 2.5), "ascii_detail": (16, 80), "camera_distance": (0.5, 4.5), "camera_y_offset": (-1.5, 1.0),
     "camera_x_offset": (-1.0, 1.0), "camera_yaw": (-180, 180), "camera_tilt": (-40, 60), "camera_fov": (12, 70),
     "idle_sleep_delay_s": (10, 1800), "volume": (0, 100), "rate": (50, 200), "pitch": (-12, 12),
     "tts_lip_scale": (0.2, 1.5), "tts_lip_attack": (4, 40), "tts_lip_release": (2, 35),

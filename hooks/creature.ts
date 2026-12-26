@@ -77,6 +77,10 @@ export function creature(pose: Pose, tick: number): Grid {
   const home = 8
   const side = home / 2 + 9 // first column right of it
   switch (pose) {
+    case 'surprised':
+    case 'angry':
+    case 'relaxed':
+      return creature('speaking', tick) // it has no face for these
     case 'thinking': {
       const look = tick % 32 < 16 ? 'up' : 'right'
       const count = Math.floor(tick / 4) % 4

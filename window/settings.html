@@ -46,7 +46,7 @@ const PAGES = {
     ['color', 'background_color', 'My color'],
   ],
   Avatar: [models],
-  Look: [looks],
+  Look: [['check', 'ascii', 'Terminal look: draw her out of characters'], ['range', 'ascii_detail', 'Lines of characters'], looks],
   Camera: [
     note('On the avatar: Shift + drag turns the camera, Ctrl + scroll changes the distance.'),
     ['range', 'camera_distance', 'Distance', .01], ['range', 'camera_y_offset', 'Height', .01], ['range', 'camera_x_offset', 'Sideways', .01],

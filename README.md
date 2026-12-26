@@ -45,25 +45,28 @@ In the desktop app the window opens by itself at session start. If you close it,
 
 ## In the terminal
 
-![Her terminal version waiting, reading, typing, looking sad and sleeping](docs/terminal.gif)
+![Her terminal version waving, thinking, typing, smiling, cheering, stretching, bowing, yawning and sleeping](docs/terminal.gif)
 
 *`/companion girl`*
 
-There she is drawn with text characters instead, and moves with the same moods. `/companion` picks what a terminal session shows, and the choice is remembered:
+There she is drawn with text characters instead, with the moves of the 3D window: she blends from one pose into the next, glances around, stretches or checks her nails when nothing goes on, reacts to the mood of a reply, and is tired between midnight and 6. `/companion` picks what a terminal session shows, and the choice is remembered:
 
 | Command | What you get |
 |---|---|
 | `/companion creature` (default) | Claude's little creature above the prompt: strolls, looks around, types, jumps, sleeps; left idle it builds a snowman, grows a flower, plays ball or meets a butterfly |
 | `/companion girl` | her, in colored characters, full size at the bottom right; the chat wraps before it reaches her |
 | `/companion girl through` | the same, but the chat keeps its full width and runs through her. `/companion girl beside` goes back; the choice is remembered |
+| `/companion wave`, `nod`, `shake`, `bow`, `cheer`, `headpat` | that move, once, while she is there |
 | `/companion window` | the 3D window, with voice |
 | `/companion off` | nothing |
 
-In a terminal under 107 columns, or in a reply with a table too wide for the room left, the text runs through her either way.
+In a terminal under 107 columns she is drawn smaller. Under 91 columns, or in a reply with a table too wide for the room left, the text runs through her either way.
 
 The characters are silent; reading aloud needs the window. The creature needs no Python.
 
-Her frames in `ascii/girl.json` are made from pictures of the 3D avatar by `tools/ascii_girl.py`, so they show the bundled model, not one you added.
+Her frames in `ascii/girl.json` are made from the 3D avatar by `tools/make-frames.mjs`, so they show the bundled model, not one you added. To see your own model in characters, turn on "Terminal look" on the Look page of the window's settings: it draws the live window that way.
+
+![The window in 3D and with the terminal look](docs/terminal-look.png)
 
 ## Using it
 
@@ -75,7 +78,7 @@ Her frames in `ascii/girl.json` are made from pictures of the 3D avatar by `tool
 |---|---|
 | Window | attach to Claude, on top, lock, exact position, width, height, size, opacity, background |
 | Avatar | add your own `.vrm` models and switch between them |
-| Look | tint each material, show or hide each part, saved per model |
+| Look | the terminal look and how fine it is, tint each material, show or hide each part, saved per model |
 | Camera | distance, height, sideways, turn, tilt, field of view, brightness |
 | Motion | breathing, blinking, fidgets, a switch for each move, sleep, tired nights, effects, resting face, gestures, your own `.vrma` animations |
 | Voice | what is read, language, voices, volume, speed, pitch |
