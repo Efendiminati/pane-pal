@@ -64,7 +64,7 @@ In a terminal under 107 columns she is drawn smaller. Under 91 columns, or in a 
 
 The characters are silent; reading aloud needs the window. The creature needs no Python.
 
-Her frames in `ascii/girl.json` are drawn by hand in `tools/draw_girl.py` (run it after a change), after the bundled model, not one you added. To see your own model in characters, turn on "Terminal look" on the Look page of the window's settings: it draws the live window that way.
+Her frames in `ascii/girl.json` are made by `tools/draw_girl.py` (run it after a change): her first seven poses from `tools/girl_poses.json` as they are, and the other moves drawn on top of them. They show the bundled model, not one you added. To see your own model in characters, turn on "Terminal look" on the Look page of the window's settings: it draws the live window that way.
 
 ![The window in 3D and with the terminal look](docs/terminal-look.png)
 

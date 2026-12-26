@@ -1,45 +1,28 @@
-"""Draws her character frames for the terminal (ascii/girl.json), by hand.
+"""Draws her character frames for the terminal (ascii/girl.json).
 
     python tools/draw_girl.py
 
-She is one drawing in each of two sizes. Eyes, mouths, hands and effects are little drawings of their
-own, laid over it, and a move is a list of which to use when. Nothing is converted from the 3D avatar:
-at this size a face only reads when each cell is placed on purpose, and stays put until it should move.
+girl_poses.json holds her seven first poses, and they go in cell for cell. Everything else is drawn here in
+their manner: her body keeps living underneath, her head glides by parts of a cell (the edges shade over),
+the texture of her hair and shirt stays where it is on the screen while the outline moves, and nothing ever
+stands quite still. Eyes, mouths, hands and effects are little drawings laid on top, always on whole cells.
 """
 import json
+from math import cos, floor, pi, sin
 from pathlib import Path
 
-# Glyphs | tones | per row. '#' is a solid block; the tone is a letter of TONES.
-LARGE = r'''
-            66%%%%886//%%??66%%%%88           |            WWWWWWWWWWWWWWWWWWWWWWW           |
-           ?66%%%8/_6//%%??66%%%%886          |           WWWWWWW33WWWWWWWWWWWWWWWW          |
-          ?66%%%%@@##//%%??66%%%8866_         |          WWWWWWWXTPI3WWWWWWWWWWWWWWW         |
-          ?66%%%:#####%%%?66%%%%8866/         |          WWWWWW3bNNccVWWWWWWWWWWWWWW         |
-          ?66%%:########%/_6%%%%8866/         |          WWWWW3GFIRbeeFT33WWWWWWWWWW         |
-         ~?66%%#############@/%%886//         |         WWWWWWIeeeGeeeeeeIPV3WWWWWWW         |
-         ~66%/###/_########@/@##%66//         |         WWWW3MMR33IecbbceA13XON0WWWW         |
-         ~66%/###@@########@@####_6//_        |         WWWW3yCG55Fbbbbcbf55NiCe3WWWW        |
-         ?66//##################@%6//c        |         WWW33GeqonccaaacccnqqncSSWWWW        |
-         ?66%%:#################__//%%        |         WWWWW3FpqpecbjbbccpqqnNS3WWWW        |
-         66%%%%/##############@866//%%        |         WWWWWW3MzyjgjspeceeeAUWWWWWWW        |
-         66%%%%88_##########@%8866//%%        |         WWWWWWWW3RHzyjceejKZWWWWWWWWW        |
-        ~66%%%%886//#######/%%8866//%?        |        WWWWWWWWWWW3POMKOOO3WWWWWWWWWW        |
-        ?66%%%8866/@#&#@@@@@%%866//%%?_       |        WWWWWWWWWWWSRVRTSVSUWWWWWWWWWWW       |
-        66%%:://_#############/__//%%??       |        WWWW33333KomuvvgvvvuuM3333WWWWW       |
-       _66%%:://_@@@@@####@@@//__//%%??       |       WWWWW333331YXTXONPRTYY333333WWWW       |
-      _/66%/::/__//;;//__//:://__//%??6__     |      33WWW333333333333333333333333WWWW33     |
-     _/?66%:://__//;;/@#@//::/__//;%??6_/c    |     33WWWW333333333330I13333333333WWWW333    |
-    ;//66%%:://__//;;//__/:://__//;%??6_//:   |    333WWWW333333333333333333333333WWWW3333   |
-   ;;/?66%/:://__//;//__//:://__//;;??66/::/  |   333WWWW33333333333333333333333333WWWW3333  |
-  @;;/?66%/::/__//;;//__//:://__//;/?66%/::// |  6333WWWW33333333333333333333333333WWWW33333 |
- @/;;??6%%:://__//;;//__//::/__//;;/?66%/:://@| 6333WWWWW33333333333333333333333333WWWW333336|
-@//;/?66%/:://__//;;//_//:://__//;;//66%%::/__|63333WWWW3333333333333333333333333333WWWW33333|
-//;;/?66%/:://__//;//__//:://__//;;//6%%%://__|33333WWWW3333333333333333333333333333WWWW33333|
-//;;??66%/::/__//;;//__//:://__//;//_6%%%://__|3333WWWWW3333333333333333333333333333WWWW33333|
-//;;??6%/:://__//;;//__//::/__//;;//_6%%%%//__|3333WWWW33333333333333333333333333333WWWWW3333|
-'''
+HERE = Path(__file__).resolve().parent
+LETTERS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/'
+POSES = json.loads((HERE / 'girl_poses.json').read_text(encoding='utf-8'))
+PALETTE = dict(zip(LETTERS, POSES['palette']))
+PALETTE['r'] = 'e9aebf'  # one of many whites gives its place to her blush
+RGB = {k: tuple(int(v[i:i + 2], 16) for i in (0, 2, 4)) for k, v in PALETTE.items()}
+SOLID = {k for k, v in RGB.items() if sum(v) > 420}  # the players draw these as blocks, the others as their glyph
+SKINS = [k for k in SOLID if k not in 'rBDEJQ']
+GREYS = [k for k in 'TUVXYZ01']
+NIGHT = (12, 12, 12)
 
-# Glyphs alone; shades() gives them their tones.
+# Her small drawing; shades() gives it its tones.
 SMALL = r"""
         66%%886//%?66%
        ?6%%%86//%?66%8
@@ -59,17 +42,6 @@ SMALL = r"""
  @;/?6%:/_//;;//_//::/;/?6/:@
  //;?6/::/_//;//_//::/_;/6%:/_
 """
-TONES = {'0': '5b5861', '1': '534f58', '3': '44497f', '5': 'db2133', '6': '2d1e69', 'A': 'faf0f8', 'C': 'f5e9f8', 'F': 'ece3ee', 'G': 'e8e0e5', 'H': 'e2d8e2', 'I': 'd7cfd7', 'K': 'c4bbc5', 'M': 'b5b0bd', 'N': 'b0abae', 'O': 'aaa3aa', 'P': 'a3979c', 'R': '928f9a', 'S': '8c8890', 'T': '847f86', 'U': '7e787f', 'V': '72717d', 'W': '7f6bb7', 'X': '6e6b74', 'Y': '6c656b', '$': 'b08a30', '%': '6f7fb0', 'a': 'fff9fe', 'b': 'fff8ff', 'c': 'fff8fe', 'e': 'fff7fe', 'f': 'fef8fe', 'g': 'fef7ff', 'i': 'fbf8ff', 'j': 'fef6ff', 'm': 'fff8fd', 'n': 'fff7fd', 'o': 'fff7fc', 'p': 'fff6fd', 'q': 'fff6fc', 's': 'fff5fc', 'u': 'fff6fb', 'v': 'fff5fa', 'y': 'fbf1fe', 'z': 'f9eefe', 'w': 'fdf5fa', 'Z': '625e66'}
-TONES.update({'*': 'ffe9a8', ';': 'aab4d8', '~': '7fa8e8', '=': 'e9aebf', '.': 'b9b2c4', 'r': 'a11a2a', '$': 'b08a30', '%': '6f7fb0'})
-LETTERS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/'
-HAIR = '66%%%%886//%%??'
-
-
-def read(art):
-    rows = [line.split('|')[:2] for line in art.strip('\n').split('\n')]
-    width = max(len(g) for g, _ in rows)
-    return [[(g, t) if g != ' ' else None for g, t in zip(glyphs.ljust(width), tones.ljust(width))] for glyphs, tones in rows]
-
 
 def shades(art, neck, columns):
     rows = [line.ljust(columns) for line in art.strip('\n').split('\n')]
@@ -84,35 +56,50 @@ def shades(art, neck, columns):
     return out
 
 
+def drawn(pose):
+    """The frames of one of her first poses, as rows of (glyph, tone)."""
+    width = POSES['columns']
+    return [[[None if g == ' ' else (g, t if t != 'r' else 'h') for g, t in zip(glyphs[y * width:(y + 1) * width], tones[y * width:(y + 1) * width])]
+             for y in range(POSES['rows'])] for glyphs, tones in POSES['poses'][pose]]
+
+
+def nearest(rgb, among):
+    return min(among, key=lambda k: sum((a - b) ** 2 for a, b in zip(RGB[k], rgb)))
+
+
+def texture(x, y, columns, marks):
+    """The same character stays in the same place, whatever moves over it."""
+    return marks[(((y * columns + x) * 2654435761) % 2 ** 32 >> 16) % len(marks)]
+
+
 class Size:
-    def __init__(self, cells, neck, eyes, lash, mouth, right):
-        self.cells = cells
-        self.rows, self.columns = len(self.cells), len(self.cells[0])
-        self.neck = neck    # rows above it are the head
+    def __init__(self, frames, chin, eyes, lash, mouth, right):
+        self.frames = frames
+        self.rows, self.columns = len(frames[0]), len(frames[0][0])
+        self.chin = chin    # the last row of her face
         self.eyes = eyes    # first column of each eye, two wide
         self.lash = lash    # the row of the lashes; the iris is below
         self.mouth = mouth  # row, first column; four wide
         self.right = right  # first free column beside her hair
 
 
-BIG = Size(read(LARGE), 14, (17, 27), 6, (10, 21), 35)
-LITTLE = Size(shades(SMALL, 11, 30), 11, (11, 17), 5, (8, 13), 24)
+BIG = Size(drawn('idle'), 11, (17, 27), 6, (10, 21), 35)
+LITTLE = Size([shades(SMALL, 11, 30)], 9, (11, 17), 5, (8, 13), 24)
 
 # Each eye: what lies on the rows from one above the lashes to one below the iris. Two cells a row,
 # glyph and tone; '.' keeps the skin. The right eye is mirrored.
-SKIN = ('#', 'c')
 EYES = {
-    'open':   ['..', '/_ 33', '@@ 55', '..'],
-    'half':   ['..', '## KK', '== 55', '..'],
-    'shut':   ['..', '## ee', '__ XX', '..'],
-    'smile':  ['..', '/\\ XX', '## bb', '..'],
-    'calm':   ['..', '## ee', '\\_ XX', '..'],
-    'wide':   ['__ 33', '@@ 55', '@@ 55', '..'],
-    'up':     ['/_ 33', '@@ 55', '## cc', '..'],
-    'down':   ['..', '## II', '/_ 33', '@@ 55'],
-    'sad':    ['..', '#/ I3', '@@ 55', '..'],
-    'angry':  ['\\. 3.', '#\\ I3', '@@ 55', '..'],
-    'tired':  ['..', '## KK', '== 55', '## KK'],
+    'open':  ['..', '/_ 33', '@@ 55', '..'],
+    'half':  ['..', '## KK', '== 55', '..'],
+    'shut':  ['..', '## ee', '__ XX', '..'],
+    'smile': ['..', '/\\ XX', '## bb', '..'],
+    'calm':  ['..', '## ee', '\\_ XX', '..'],
+    'wide':  ['__ 33', '@@ 55', '@@ 55', '..'],
+    'up':    ['/_ 33', '@@ 55', '## cc', '..'],
+    'down':  ['..', '## II', '/_ 33', '@@ 55'],
+    'sad':   ['..', '#/ I3', '@@ 55', '..'],
+    'angry': ['\\. 3.', '#\\ I3', '@@ 55', '..'],
+    'tired': ['..', '## KK', '== 55', '## KK'],
 }
 MIRROR = str.maketrans('/\\', '\\/')
 MOUTHS = {
@@ -121,13 +108,13 @@ MOUTHS = {
     'wide': ['====', '5555'],
     'smile': ['\\__/', '5555'],
     'grin': ['====', '5555', ' -- ', ' 55 '],
-    'o': [' @@ ', ' rr '],
-    'yawn': [' @@ ', ' 55 ', ' @@ ', ' rr '],
+    'o': [' @@ ', ' 55 '],
+    'yawn': [' @@ ', ' 55 ', ' @@ ', ' 55 '],
     'frown': ['/--\\', '5555'],
     'line': [' -- ', ' 55 '],
 }
 
-# Hands and arms, drawn for the large size and for the small one.
+# Hands, drawn for the large size and for the small one.
 PALM = """
  # # #  | b b b  |
  # # # #| c c c c|
@@ -145,7 +132,7 @@ PALM_S = """
 FIST = """
  ##### | RRRRR |
 #######|KccccbK|
-#######|KcRcRcK|
+#######|KcKcKcK|
  ##### | IcccK |
 """
 FIST_S = """
@@ -170,22 +157,30 @@ def sprite(text):
     rows = []
     for line in text.strip('\n').split('\n'):
         glyphs, tones = line.split('|')[:2]
-        rows.append([None if g == ' ' else ('#', t if t != ' ' else 'K') for g, t in zip(glyphs, tones.ljust(len(glyphs)))])
+        rows.append([None if g == ' ' else ('#', t) for g, t in zip(glyphs, tones)])
     return rows
 
 
 def flip(rows):
-    width = max(map(len, rows))
-    return [(row + [None] * (width - len(row)))[::-1] for row in rows]
+    return [row[::-1] for row in rows]
+
+
+def near(x):
+    return floor(x + 0.5)
 
 
 class Picture:
-    """One frame. Later layers cover earlier ones."""
+    """One step of a move. Places and turns are in cells of the large size, and need not be whole."""
 
-    def __init__(self, size, **look):
-        self.s = size
+    def __init__(self, size, t, under=None, **look):
+        self.s, self.t = size, t
         self.big = size is BIG
-        self.grid = [[None] * size.columns for _ in range(size.rows)]
+        self.scale = 1 if self.big else 0.65
+        frames = under or size.frames
+        lap = max(1, len(frames) * 2 - 2)
+        at = t % lap
+        self.base = frames[at if at < len(frames) else lap - at]
+        self.grid = [row[:] for row in self.base]
         self.draw(**look)
 
     def put(self, x, y, cell):
@@ -196,68 +191,102 @@ class Picture:
         for j, row in enumerate(rows):
             for i, cell in enumerate(row):
                 if cell:
-                    self.put(x + i, y + j, cell)
+                    self.put(near(x) + i, near(y) + j, cell)
 
-    def draw(self, eyes='open', mouth='', look=0, turn=0, lift=0, head=(0, 0), lean=0, breath=0, blush=False, arms=None, fx=()):
-        s = self.s
-        # Her body and the ends of her hair stay where they are; breathing moves only the outline.
-        for y in range(s.neck, s.rows):
-            row = s.cells[y]
-            for x, cell in enumerate(row):
-                self.put(x, y, cell)
-            if breath and s.neck + 2 <= y <= s.neck + 7:
-                there = [x for x, cell in enumerate(row) if cell]
-                self.put(there[0] - 1, y, ('_', '3'))
-                self.put(there[-1] + 1, y, ('_', '3'))
-        self.head(eyes, mouth, look, turn, lift, head, lean, blush)
-        for draw_arm in arms or ():
-            draw_arm(self)
+    def blend(self, x, y, rgb, cover):
+        """Lays part of a cell over what is there."""
+        if cover <= 0.08 or not (0 <= x < self.s.columns and 0 <= y < self.s.rows):
+            return
+        light = tuple(c * cover + n * (1 - cover) for c, n in zip(rgb, NIGHT))
+        if sum(light) > 420:
+            self.grid[y][x] = ('#', nearest(light, SKINS))
+        elif cover > 0.2:
+            self.grid[y][x] = ('@' if cover > 0.38 else '%', nearest(light, GREYS))
+
+    def draw(self, eyes='open', mouth='', look=0, dx=0, dy=0, lean=0, blush=False, arms=(), fx=()):
+        k = self.scale
+        dx, dy, lean = dx * k, dy * k, lean * k
+        if not self.big:
+            self.breathe()
+        still = eyes == 'open' and not (mouth or look or dx or dy or lean or blush)
+        if not (still and self.big):
+            self.head(eyes, mouth, near(look), dx, dy, lean, blush)
+        for arm in arms:
+            arm(self)
         for effect in fx:
             effect(self)
 
-    def head(self, eyes, mouth, look, turn, lift, head, lean, blush):
+    def breathe(self):
+        """The small drawing has one picture only: its outline swells and falls row by row."""
         s = self.s
-        dx, dy = head
-        face = [row[:] for row in s.cells[:s.neck]]
-        self.features(face, eyes, mouth, look, blush)
-        spans = []
-        for y in range(s.neck):
-            row = s.cells[y]
-            hair = [x for x, cell in enumerate(row) if cell]
-            skin = [x for x, cell in enumerate(row) if cell and cell[1] != 'W']
-            spans.append((hair[0], hair[-1], skin))
-        slant = lambda y: dx + round(lean * (s.neck - 1 - y) / (s.neck - 1))
-        # The crown, for when her head comes down.
-        for up in range(1, dy + 1):
-            left, right, _ = spans[0]
-            for x in range(left + up * up, right - up * up + 1):
-                self.put(x + slant(0), dy - up, (HAIR[(x + up * 4) % len(HAIR)], 'W'))
-        for y, (left, right, skin) in enumerate(spans):
-            if y + dy >= s.neck and y >= s.neck - 2:
-                continue  # her neck is behind her chin now
-            for x in range(left, right + 1):
-                cell = s.cells[y][x]
-                if x in skin:
-                    cell = (HAIR[(x + y * 4) % len(HAIR)], 'W')
-                self.put(x + slant(y), y + dy, cell)
-        for y, (_, _, skin) in enumerate(spans):
-            neck = y >= s.neck - 2
-            to = y + dy + (0 if neck else lift)
-            if not skin or to < 0 or (neck and dy > 0):
-                continue
-            if not neck and to >= s.neck - 1 and dy == 0:
-                continue
-            for x in skin:
-                self.put(x + slant(y) + (0 if neck else turn), to, face[y][x])
+        for y in range(s.chin + 2, s.rows):
+            there = [x for x, cell in enumerate(self.grid[y]) if cell]
+            wide = sin(self.t * 2 * pi / 32 + y * 0.9)
+            if wide > 0.35:
+                self.put(there[0] - 1, y, (texture(there[0] - 1, y, s.columns, '_/;_'), '3'))
+            elif wide < -0.6:
+                self.put(there[0], y, None)
+            if wide < -0.2:
+                self.put(there[-1] + 1, y, (texture(there[-1] + 1, y, s.columns, '_/:_'), '3'))
 
-    def features(self, face, eyes, mouth, look, blush):
+    def head(self, eyes, mouth, look, dx, dy, lean, blush):
+        s, base = self.s, self.base
+        chin = s.chin
+        # Her face without eyes, as light: None where her hair is.
+        face = [[RGB[cell[1]] if cell and cell[1] not in 'W3' + '26789+/4' and cell[1] != '5' else None for cell in base[y]] for y in range(chin + 1)]
+        for y in range(chin + 1):
+            skin = [x for x in range(s.columns) if face[y][x]]
+            for x0 in s.eyes:
+                for x in range(x0 - 1, x0 + 4):
+                    if skin and s.lash <= y <= s.lash + 1 and skin[0] < x < skin[-1] - 1 and (face[y][x] is None or sum(face[y][x]) < 420):
+                        face[y][x] = RGB['e']
+        slant = lambda y: dx + lean * (chin + 2 - y) / (chin + 2)
+        # Hair first: the outline moves, the texture does not.
+        for y in range(chin + 1 + max(0, near(dy))):
+            row = y - near(dy)
+            if row > chin or y >= s.rows:
+                continue
+            edge = max(0, row)
+            hair = [x for x, cell in enumerate(base[edge]) if cell]
+            over = -row if row < 0 else 0
+            left, right = near(hair[0] + slant(row)) + over * (over + 1), near(hair[-1] + slant(row)) - over * (over + 1)
+            for x in range(s.columns):
+                cell = self.grid[y][x]
+                if left <= x <= right:
+                    kept = base[y][x] if y <= chin and base[y][x] and base[y][x][1] == 'W' and base[y][x][0] in '%6?8/' else None
+                    tip = base[edge][hair[0] if x == left else hair[-1]] if x in (left, right) and not over else None
+                    self.put(x, y, tip if tip and tip[1] in 'W3' else kept or (texture(x, y, s.columns, '%6?%/68%'), 'W'))
+                elif cell and y <= chin:
+                    self.put(x, y, None)
+        # Then her face, by parts of a cell.
+        glow = lambda x, y: 0 if self.big else 7 * sin(x * 0.7 + y * 0.9 + self.t * 0.2)
+        reach = range(0, min(s.rows, chin + 2 + max(0, floor(dy + 1))))
+        for y in reach:
+            sy = y - dy
+            y0 = floor(sy)
+            for x in range(s.columns):
+                sx = x - slant(sy)
+                x0 = floor(sx)
+                total, light = 0, [0, 0, 0]
+                for yy, wy in ((y0, 1 - (sy - y0)), (y0 + 1, sy - y0)):
+                    for xx, wx in ((x0, 1 - (sx - x0)), (x0 + 1, sx - x0)):
+                        if wx * wy > 0 and 0 <= yy <= chin and 0 <= xx < s.columns and face[yy][xx]:
+                            total += wx * wy
+                            light = [a + b * wx * wy for a, b in zip(light, face[yy][xx])]
+                if total > 0:
+                    self.blend(x, y, tuple(min(255, c / total + glow(x, y)) for c in light), total)
+        if dy < -0.3:  # her neck shows a little more
+            for x, cell in enumerate(base[chin + 1]):
+                if cell and cell[1] not in 'W3':
+                    self.put(x, chin, cell)
+        self.features(eyes, mouth, look, slant, dy, blush)
+
+    def features(self, eyes, mouth, look, slant, dy, blush):
         s = self.s
-        left_eye, right_eye = eyes if isinstance(eyes, tuple) else (eyes, eyes)
-        for name, x0, mirrored in ((left_eye, s.eyes[0], False), (right_eye, s.eyes[1], True)):
-            for x in (x0, x0 + 1):  # clean skin first
-                face[s.lash][x] = face[s.lash + 1][x] = SKIN
-            for j, line in enumerate(EYES[name]):
-                y = s.lash - 1 + j
+        down = near(dy)
+        for x0, mirrored in ((s.eyes[0], False), (s.eyes[1], True)):
+            x0 += near(slant(s.lash))
+            for j, line in enumerate(EYES[eyes]):
                 if line == '..':
                     continue
                 glyphs, tones = line.split(' ')
@@ -265,99 +294,92 @@ class Picture:
                 if mirrored:
                     cells = [(g.translate(MIRROR), t) for g, t in cells[::-1]]
                 for i, (g, t) in enumerate(cells):
-                    if g == '.':
-                        continue
-                    face[y][x0 + i + (look if t == '5' else 0)] = (g, t)
-        lines = MOUTHS[mouth]
+                    if g != '.':
+                        self.put(x0 + i + (look if t == '5' else 0), s.lash - 1 + j + down, (g, t))
         row, column = s.mouth
-        for j in range(0, len(lines), 2):
-            for i, (g, t) in enumerate(zip(lines[j], lines[j + 1])):
+        column += near(slant(row))
+        for j in range(0, len(MOUTHS[mouth]), 2):
+            for i, (g, t) in enumerate(zip(MOUTHS[mouth][j], MOUTHS[mouth][j + 1])):
                 if g != ' ':
-                    face[row + j // 2][column + i] = (g, t)
+                    self.put(column + i, row + j // 2 + down, (g, t))
         if blush:
             for x in (s.eyes[0] - 1, s.eyes[0], s.eyes[1] + 1, s.eyes[1] + 2):
-                face[s.lash + 2][x] = ('#', '=')
+                self.put(x + near(slant(s.lash)), s.lash + 2 + down, ('#', 'r'))
+
+    def limb(self, points, wide):
+        """An arm through the points, top first: light, shaded along its edges, gliding by parts of a cell."""
+        for y in range(self.s.rows):
+            for (x0, y0), (x1, y1) in zip(points, points[1:]):
+                if y0 <= y < y1 or (y == near(y1) == self.s.rows - 1):
+                    left = x0 + (x1 - x0) * (y - y0) / max(0.01, y1 - y0)
+                    for x in range(floor(left), floor(left + wide) + 1):
+                        cover = min(x + 1, left + wide) - max(x, left)
+                        tone = RGB['H' if x - left < 0.8 else 'K' if left + wide - x < 1.6 else 'b']
+                        self.blend(x, y, tone, cover)
+                    break
 
 
 # Arms -------------------------------------------------------------------------------------------
 
-def limb(p, points, wide, sleeve=False):
-    """An arm along the points: light with a shaded lower edge, or a sleeve in the shirt's pattern."""
-    for (x0, y0), (x1, y1) in zip(points, points[1:]):
-        steps = max(1, abs(y1 - y0))
-        for n in range(steps + 1):
-            y = y0 + (y1 - y0) * n // steps
-            x = round(x0 + (x1 - x0) * n / steps)
-            for i in range(wide):
-                if sleeve:
-                    p.put(x + i, y, ('//__/;:'[(x + i + 2 * y) % 7], '3'))
-                else:
-                    p.put(x + i, y, ('#', 'I' if i == 0 else 'K' if i == wide - 1 else 'c'))
-
-
-def raised(side, sway=0, height=0):
+def raised(side, sway=0.0, height=0.0):
     """A hand up beside her head; sway tips it, height lowers it."""
     def draw(p):
         if p.big:
-            x, y, art = 37 + sway, 3 + height, PALM
-            path = [(39 + sway, y + 6), (37, y + 11), (34, 18)]
-            wide = 4
+            x, y, art, wide = 37 + sway, 3 + height, PALM, 4.4
+            points = [(39 + sway, y + 5), (37.4 + sway / 3, y + 11), (34, max(y + 16, 22))]
         else:
-            x, y, art = 24 + (sway > 0), 2 + height * 2 // 3, PALM_S
-            path = [(25 + (sway > 0), y + 4), (24, y + 7), (22, 13)]
-            wide = 3
+            x, y, art, wide = 24.5 + sway * 0.6, 2 + height * 0.65, PALM_S, 2.8
+            points = [(25.6 + sway * 0.6, y + 3), (24.4 + sway * 0.2, y + 7), (22, max(y + 11, 15))]
         rows = sprite(art)
         if side < 0:
-            rows, x = flip(rows), p.s.columns - x - max(map(len, rows))
-            path = [(p.s.columns - a - wide, b) for a, b in path]
-        path = [(a, min(b, p.s.rows - 1)) for a, b in path]
-        if path[1][1] < path[2][1]:
-            limb(p, path[1:], wide + 1, sleeve=True)
-        limb(p, path[:2], wide)
+            points = [(p.s.columns - a - wide, b) for a, b in points]
+            rows, x = flip(rows), p.s.columns - x - len(rows[0])
+        p.limb(points, wide)
         p.stamp(rows, x, y)
     return draw
 
 
-def chin(drop=0):
+def chin(drop=0.0):
     """Her fist under her chin."""
     def draw(p):
         if p.big:
-            limb(p, [(17, 13 + drop), (7, 25)], 5)
-            p.stamp(sprite(FIST), 17, 11 + drop)
+            p.limb([(18 - drop * 0.8, 13 + drop), (3 - drop * 0.3, 26 + drop / 2)], 5.4)
+            p.stamp(sprite(FIST), 17 - drop * 0.8, 11 + drop)
         else:
-            limb(p, [(10, 11 + drop), (5, 16)], 3)
-            p.stamp(sprite(FIST_S), 11, 9 + drop)
+            p.limb([(11 - drop * 0.5, 11 + drop * 0.65), (3 - drop * 0.3, 17 + drop / 2)], 3.3)
+            p.stamp(sprite(FIST_S), 11 - drop * 0.5, 9 + drop * 0.65)
     return draw
 
 
-def typing(left=0, right=0, drop=0):
-    """Both hands over the keys along the bottom; a pressed one is a row lower."""
+def typing(left=0.0, right=0.0, drop=0.0):
+    """Both hands over the keys along the bottom; a pressed one is lower."""
     def draw(p):
         rows = sprite(KEYS if p.big else KEYS_S)
-        width = max(map(len, rows))
-        x, y = (8, 20) if p.big else (4, 13)
-        p.stamp(rows, x, y + left + drop)
-        p.stamp(flip(rows), p.s.columns - x - width, y + right + drop)
+        x, y, k = (8, 20, 1) if p.big else (4, 13, 0.65)
+        p.stamp(rows, x, y + left + drop * k)
+        p.stamp(flip(rows), p.s.columns - x - len(rows[0]), y + right + drop * k)
     return draw
 
 
-def nails(turned=0, drop=0):
+def nails(turned=0, drop=0.0, sway=0.0):
     def draw(p):
         rows = sprite(PALM if p.big else PALM_S)
-        x, y = (26, 14 + drop) if p.big else (17, 10 + drop)
-        limb(p, [(x + 2, y + 5), (x + 6, p.s.rows - 1)] if p.big else [(x + 1, y + 3), (x + 3, p.s.rows - 1)], 5 if p.big else 3)
+        x, y = (26 + sway, 14 + drop) if p.big else (17 + sway * 0.6, 10 + drop * 0.65)
+        p.limb([(x + 2, y + 4), (x + 8, 27 + drop)] if p.big else [(x + 1, y + 3), (x + 5, 18 + drop)], 5 if p.big else 3)
         p.stamp(flip(rows) if turned else rows, x, y)
     return draw
 
 
-def cover(p):
+def cover(drop=0.0):
     """A hand before her mouth."""
-    if p.big:
-        limb(p, [(25, 14), (31, 25)], 5)
-        p.stamp(sprite(FIST), 21, 11)
-    else:
-        limb(p, [(15, 11), (19, 16)], 3)
-        p.stamp(sprite(FIST_S), 13, 9)
+    def draw(p):
+        if p.big:
+            p.limb([(21, 14 + drop), (30, 26 + drop)], 5.4)
+            p.stamp(sprite(FIST), 19, 10 + drop)
+        else:
+            p.limb([(14, 11 + drop * 0.65), (19, 17 + drop)], 3.3)
+            p.stamp(sprite(FIST_S), 12, 8 + drop * 0.65)
+    return draw
 
 
 # Effects ----------------------------------------------------------------------------------------
@@ -367,141 +389,180 @@ def marks(*groups):
     def draw(p):
         for x, y, rows, tone in groups:
             if not p.big:
-                x, y = x * 5 // 10 if x > 0 else round(x * 0.67), y * 2 // 3
+                x, y = x * 0.5 if x > 0 else x * 0.67, y * 0.65
             for j, row in enumerate(rows):
                 for i, g in enumerate(row):
                     if g != ' ':
-                        p.put(p.s.right + x + i, y + j, (g, tone))
+                        p.put(p.s.right + near(x) + i, near(y) + j, (g, tone))
     return draw
-
-
-def dots(n):
-    return marks((1, 3, [' '.join('#' * n)], '.'))
 
 
 STAR = [' # ', '# #', ' # ']
 HEART = ['# #', '###', ' # ']
-BIG_Z = ['####', '  # ', ' #  ', '####']
-SPARKLE = [
-    marks((3, 2, ['#'], '*'), (8, 9, ['+'], '$'), (-34, 5, ['+'], '$')),
-    marks((2, 1, STAR, '*'), (8, 9, ['#'], '*'), (-34, 5, ['#'], '*')),
-    marks((3, 2, ['+'], '$'), (7, 8, STAR, '*'), (-34, 5, ['+'], '$')),
-]
-HEARTS = [marks((3 + n, 6 - 2 * n, HEART, '=')) for n in range(3)]
-ZZZ = [
-    marks((2, 7, ['z'], '%')),
-    marks((2, 7, ['z'], '%'), (4, 5, ['Z'], '%')),
-    marks((2, 7, ['z'], '%'), (4, 5, ['Z'], '%'), (6, 0, BIG_Z, ';')),
-]
-DROP = [marks((1, 4 + n, ['#', '#'], '~')) for n in range(4)]
-ALARM = marks((3, 1, ['##', '##', '##', '  ', '##'], '*'))
-VEIN = [marks((2, 2, ['@ @', '   ', '@ @'], '5')), marks((2, 2, ['\\ /', '   ', '/ \\'], '5'))]
 
 
-# Moves: (how many steps of an eighth of a second, what she looks like) ----------------------------
+def dots(n):
+    return marks((1, 3, [' '.join('#' * n)], 'I')) if n else marks()
 
-def hold(*beats):
+
+def sparkles(t):
+    grow = [['+'], ['#'], STAR, STAR, ['#'], ['+']]
     out = []
-    for steps, look in beats:
-        out += [look] * steps
-    return out
+    for x, y, late in ((3, 2, 0), (7, 8, 3), (-34, 5, 5)):
+        n = (t + late) % 8
+        if n < 6:
+            drawing = grow[n] if x > 0 else grow[n][:1] if n not in (2, 3) else ['#']
+            out.append((x - (drawing is STAR), y - n / 4 - (drawing is STAR), drawing, 'B' if drawing != ['+'] else 'P'))
+    return marks(*out)
+
+
+def hearts(t):
+    return marks(*[(3 + 3 * i + sin(t / 2 + i), 9 - (t / 2 + i * 5) % 10, HEART, 'r') for i in range(2)])
+
+
+def snores(t):
+    out = []
+    for i in range(2):
+        n = (t / 5 + i * 4.5) % 9
+        small = n < 4
+        out.append((2.5 + n * 0.65, 8 - n, ['z'] if n < 2 else ['Z'] if small else ['####', '  # ', ' #  ', '####'], 'V' if small else 'J'))
+    return marks(*out)
+
+
+def tear(t):
+    return marks((1, 4 + t % 10 / 2, ['#', '#'], 'J'))
+
+
+def alarm(t):
+    return marks((3, 1 - 0.6 * (t < 3), ['##', '##', '##', '  ', '##'], 'B'))
+
+
+def vein(t):
+    return marks((2, 2, ['@ @', '   ', '@ @'] if t // 3 % 2 else ['\\ /', '   ', '/ \\'], '5'))
+
+
+# Moves ------------------------------------------------------------------------------------------
+
+def ease(t, start, steps):
+    """0 before start, 1 after start + steps, gliding between."""
+    u = min(1, max(0, (t - start) / steps))
+    return u * u * (3 - 2 * u)
+
+
+def there(t, count, steps):
+    """Out and back again over a move of count steps."""
+    return ease(t, 0, steps) * (1 - ease(t, count - 1 - steps, steps))
 
 
 def L(**look):
     return look
 
 
+def lids(t, *blinks, otherwise='open'):
+    """Eyes that close at the given steps."""
+    for at in blinks:
+        if t == at:
+            return 'shut'
+        if t in (at - 1, at + 1):
+            return 'half'
+    return otherwise
+
+
 def moves():
+    """Name: her look at each step, an eighth of a second each."""
     m = {}
-    blink = [(1, L(eyes='half')), (1, L(eyes='shut')), (1, L(eyes='half'))]
-    m['idle'] = hold((10, L()), (10, L(breath=1)), *blink, (9, L()))
-    m['thinking'] = hold(
-        (6, L(eyes='up', look=1, arms=[chin()], fx=[dots(1)])), (6, L(eyes='up', look=1, arms=[chin()], fx=[dots(2)])),
-        (8, L(eyes='up', look=1, arms=[chin()], fx=[dots(3)])), (1, L(eyes='shut', arms=[chin()], fx=[dots(3)])),
-        (6, L(eyes='up', look=-1, turn=-1, arms=[chin()], fx=[dots(1)])), (6, L(eyes='up', look=-1, turn=-1, arms=[chin()], fx=[dots(2)])),
-        (8, L(eyes='up', look=-1, turn=-1, arms=[chin()], fx=[dots(3)])))
-    keys = [(0, 1), (0, 1), (1, 0), (0, 0), (1, 0), (0, 1), (0, 0), (1, 0), (1, 0), (0, 1), (1, 1), (0, 0)]
-    m['working'] = [L(eyes='down' if n not in (17, 18) else 'shut', look=(0, 0, 0, 1, 1, 0, -1, -1)[n // 5 % 8], lift=0, arms=[typing(*keys[n // 2 % 12])]) for n in range(40)]
-    talk = ['small', 'wide', 'small', '', 'wide', 'small', 'o', '', 'small', 'wide', '', '']
-    m['speaking'] = [L(mouth=talk[n // 2 % 12], eyes='shut' if n in (20, 41) else 'open', turn=(0, 0, 1, 0)[n // 12], arms=[raised(1, 0, 6 + (n // 6 % 2))] if 24 <= n < 36 else None) for n in range(48)]
-    m['happy'] = [L(eyes='smile', mouth='grin' if n // 5 % 2 else 'smile', blush=True, lift=0, fx=[SPARKLE[n // 3 % 3]]) for n in range(20)]
-    m['sad'] = [L(eyes='shut' if n == 12 else 'sad', mouth='frown', head=(0, 1), fx=[DROP[min(3, n // 4)]]) for n in range(20)]
-    m['surprised'] = [L(eyes='wide', mouth='o', fx=[ALARM] if n // 3 % 2 == 0 else []) for n in range(16)]
-    m['angry'] = [L(eyes='angry', mouth='line', turn=(0, 0, 1, 0)[n // 2 % 4] if n > 8 else 0, fx=[VEIN[n // 4 % 2]]) for n in range(16)]
-    m['relaxed'] = [L(eyes='calm', mouth='smile', breath=n // 10) for n in range(20)]
-    m['tired'] = hold((9, L(eyes='tired', head=(0, 1))), (3, L(eyes='shut', head=(0, 1))), (7, L(eyes='tired', head=(0, 1), breath=1)))
-    m['sleep'] = [L(eyes='shut', head=(1, 1), lean=2, breath=n // 11 % 2, fx=[ZZZ[min(2, n // 11)]] if n < 33 else []) for n in range(44)]
+
+    def move(name, count, look):
+        m[name] = [look(t) for t in range(count)]
+
+    wave = lambda t, period, size=1.0, late=0.0: size * sin(2 * pi * t / period + late)
+
+    # The first seven go in as drawn for the large size; the small one follows them.
+    move('idle', 32, lambda t: L(dx=wave(t, 62, 0.8, -1), lean=wave(t, 40, 0.6), eyes=lids(t, 31)))
+    move('thinking', 24, lambda t: L(eyes='up' if t < 22 else 'half', look=1, dx=0.8 + wave(t, 46, 0.5), dy=wave(t, 30, 0.4), lean=1, arms=[chin(wave(t, 30, 0.4))], fx=[dots(t // 6 % 4)]))
+    move('working', 24, lambda t: L(eyes=lids(t, 18, otherwise='down'), dx=wave(t, 40, 1.4), dy=0.8 + wave(t, 24, 0.5), arms=[typing(max(0, wave(t, 5, 1.2)), max(0, wave(t, 7, 1.2, 2)))]))
+    talk = ['small', 'wide', 'small', '', 'wide', 'small', 'o', '']
+    move('speaking', 24, lambda t: L(mouth=talk[t // 2 % 8], eyes=lids(t, 22), dx=wave(t, 40, 0.8), dy=wave(t, 9, 0.35), lean=wave(t, 48)))
+    move('happy', 16, lambda t: L(eyes='smile', mouth='grin' if t // 4 % 2 else 'smile', blush=True, dx=wave(t, 10, 1.3), dy=wave(t, 5, 0.4), lean=wave(t, 10), fx=[sparkles(t)]))
+    move('sad', 16, lambda t: L(eyes=lids(t, 15, otherwise='sad'), mouth='frown', dx=-0.6 + t / 20, dy=1 + wave(t, 30, 0.5), fx=[tear(t)]))
+    move('sleep', 24, lambda t: L(eyes='shut', dx=-1 - wave(t, 46, 0.5), dy=1.6 + wave(t, 46, 0.6), lean=-1.5, fx=[snores(t)]))
+
+    # Feelings she did not have before
+    move('surprised', 16, lambda t: L(eyes='wide', mouth='o', dy=-1.2 * (1 - ease(t, 0, 5)) + wave(t, 12, 0.3), dx=wave(t, 6, 0.4), fx=[alarm(t)]))
+    move('angry', 16, lambda t: L(eyes='angry', mouth='line', dx=wave(t, 8, 0.9), dy=0.6 + wave(t, 5, 0.3), lean=wave(t, 16, 0.8), fx=[vein(t)]))
+    move('relaxed', 20, lambda t: L(eyes='calm', mouth='smile', dx=wave(t, 38, 1.2), lean=wave(t, 38, 1.6), dy=wave(t, 19, 0.4)))
+    move('tired', 24, lambda t: L(eyes=lids(t, 11, 12, otherwise='tired'), dy=1 + wave(t, 46, 0.7), dx=wave(t, 46, 0.7, 1), lean=wave(t, 46, 1)))
 
     # Left alone
-    for name, side in (('glance', -1), ('glance2', 1)):
-        m[name] = hold((1, L(eyes='shut')), (8, L(look=side)), (8, L(look=side, turn=side)), (1, L(eyes='shut')), (2, L()))
-        m['look_around' if side < 0 else 'look_around2'] = hold(
-            (2, L(look=side)), (8, L(look=side, turn=side)), (1, L(eyes='shut')), (2, L(look=-side)), (8, L(look=-side, turn=-side)), (1, L(eyes='shut')), (3, L()))
-        m['tilt' if side < 0 else 'tilt2'] = hold((2, L(lean=side)), (14, L(lean=2 * side)), (1, L(lean=2 * side, eyes='shut')), (2, L(lean=side)))
-        m['shift' if side < 0 else 'shift2'] = hold((2, L(turn=side)), (12, L(head=(side, 0))), (1, L(head=(side, 0), eyes='shut')), (2, L(turn=side)))
-    both = lambda sway, height: [raised(1, sway, height), raised(-1, sway, height)]
-    m['stretch'] = hold((2, L(eyes='shut', arms=both(0, 8))), (2, L(eyes='shut', arms=both(0, 4))), (5, L(eyes='shut', mouth='o', arms=both(0, 0))),
-                        (5, L(eyes='shut', mouth='o', arms=both(1, -1))), (3, L(eyes='shut', arms=both(0, 4))), (2, L(eyes='half', arms=both(0, 8))), (2, L()))
-    m['hands'] = hold((2, L(eyes='down', arms=[nails(0, 4)])), (8, L(eyes='down', look=1, arms=[nails(0)])), (8, L(eyes='down', look=1, arms=[nails(1)])), (2, L(eyes='down', arms=[nails(1, 4)])))
+    for side, two in ((-1, ''), (1, '2')):
+        move('glance' + two, 24, lambda t: L(look=side * (3 <= t < 19), dx=side * 1.6 * ease(t, 3, 6) * (1 - ease(t, 16, 6)), eyes=lids(t, 2, 19)))
+        move('look_around' + two, 34, lambda t: L(look=side * ((2 <= t < 13) - (15 <= t < 28)), dx=side * (1.8 * ease(t, 2, 5) - 3.6 * ease(t, 12, 7) + 1.8 * ease(t, 26, 6)), eyes=lids(t, 14, 28)))
+        move('tilt' + two, 26, lambda t: L(lean=side * 3.2 * there(t, 26, 7), dx=side * 0.6 * there(t, 26, 7), dy=0.5 * there(t, 26, 7), eyes=lids(t, 15)))
+        move('shift' + two, 26, lambda t: L(dx=side * 1.6 * there(t, 26, 8), lean=-side * 1.2 * there(t, 26, 8), dy=0.6 * sin(pi * t / 25), eyes=lids(t, 13)))
+
+    def both(sway, height):
+        return [raised(1, sway, height), raised(-1, sway, height)]
+
+    move('stretch', 30, lambda t: L(eyes='shut' if 2 <= t < 26 else 'half', mouth='o' if 8 <= t < 20 else '', dy=-0.9 * there(t, 30, 9), lean=1.2 * wave(t - 9, 12) * (9 <= t < 21),
+                                    arms=both(0.8 * wave(t - 9, 12) * (9 <= t < 21), 22 - 22.6 * there(t, 30, 9))))
+    move('hands', 30, lambda t: L(eyes=lids(t, 1, 14, 28, otherwise='down' if 1 < t < 28 else 'open'), dx=there(t, 30, 7), dy=0.8 * there(t, 30, 7),
+                                  arms=[nails(t >= 15, 13 * (1 - there(t, 30, 7)), wave(t, 15, 0.7))]))
 
     # Asked for
-    m['wave'] = hold((1, L(arms=[raised(1, 0, 8)])), (1, L(arms=[raised(1, 0, 4)])), *[(2, L(eyes='smile', mouth='smile', arms=[raised(1, n % 2 * 2 - 1, 0)])) for n in range(7)], (1, L(arms=[raised(1, 0, 4)])), (1, L(arms=[raised(1, 0, 8)])))
-    m['nod'] = hold(*[(2, L(eyes=e, head=(0, d), mouth='smile')) for e, d in (('open', 1), ('shut', 2), ('open', 0), ('open', 1), ('shut', 2), ('open', 0))])
-    m['shake'] = hold(*[(2, L(turn=t, look=t, eyes='open' if t else 'shut')) for t in (-1, 0, 1, 0, -1, 0, 1)])
-    m['bow'] = hold(*[(n, L(eyes=e, head=(0, d))) for n, e, d in ((1, 'open', 1), (1, 'shut', 2), (1, 'shut', 4), (8, 'shut', 5), (1, 'shut', 4), (2, 'shut', 2), (2, 'open', 1), (2, 'open', 0))])
-    m['cheer'] = hold((1, L(arms=both(0, 7))), (1, L(eyes='smile', arms=both(0, 3))), *[(2, L(eyes='smile', mouth='grin', blush=True, arms=both(n % 2, n % 2 * 2 - 1), fx=[])) for n in range(7)], (1, L(eyes='smile', arms=both(0, 3))), (1, L(arms=both(0, 7))))
-    m['headpat'] = [L(eyes='smile' if 2 <= n < 28 else 'shut', mouth='smile', blush=True, head=(0, 1 if n // 3 % 2 else 0), fx=[HEARTS[n // 4 % 3]] if 3 <= n < 27 else []) for n in range(31)]
-    low = dict(head=(0, 1))
-    m['yawn'] = hold((4, L(eyes='half', **low)), (3, L(eyes='shut', mouth='o', **low)), (12, L(eyes='shut', mouth='yawn')), (5, L(eyes='shut', arms=[cover])), (3, L(eyes='shut', **low)), (5, L(eyes='tired', **low)))
-    m['doze'] = hold((5, L(eyes='tired', **low)), (5, L(eyes='shut', **low)), (5, L(eyes='shut', head=(0, 2))), (12, L(eyes='shut', head=(0, 3))), (3, L(eyes='wide', head=(0, 0))), (4, L(eyes='half')), (5, L(eyes='tired', **low)))
+    move('wave', 24, lambda t: L(eyes='smile' if 4 <= t < 20 else 'open', mouth='smile' if 4 <= t < 20 else '', lean=1.4 * there(t, 24, 5), dx=0.5 * there(t, 24, 5),
+                                 arms=[raised(1, 1.4 * wave(t, 6) * (4 <= t < 20), 22 * (1 - there(t, 24, 5)))]))
+    move('nod', 14, lambda t: L(dy=1.7 * abs(sin(pi * t / 7)), eyes='shut' if t % 7 in (3, 4) else 'open', mouth='smile'))
+    move('shake', 17, lambda t: L(dx=2 * sin(pi * t / 4) * (1 - t / 24), look=round(sin(pi * t / 4)), eyes='open'))
+    move('bow', 26, lambda t: L(dy=6 * there(t, 26, 8), eyes='shut' if 3 <= t < 22 else 'half' if t in (2, 22) else 'open'))
+    move('cheer', 26, lambda t: L(eyes='smile', mouth='grin', blush=True, dy=wave(t, 6, 0.8) * there(t, 26, 5), lean=wave(t, 12, 1.2),
+                                  arms=both(wave(t, 12, 0.7), 22 * (1 - there(t, 26, 5)) + wave(t, 6)), fx=[sparkles(t)]))
+    move('headpat', 32, lambda t: L(eyes='smile' if 1 < t < 30 else 'half', mouth='smile', blush=True, dy=(0.7 + wave(t, 8, 0.7)) * there(t, 32, 4), dx=wave(t, 16) * there(t, 32, 4), lean=wave(t, 16, 1.4), fx=[hearts(t)] if 3 < t < 29 else []))
+    move('yawn', 34, lambda t: L(eyes='tired' if t < 3 or t > 30 else 'shut', mouth='o' if t in (4, 5, 6, 20, 21) else 'yawn' if 6 < t < 20 else '', dy=1 - 2 * ease(t, 3, 6) * (1 - ease(t, 20, 8)), lean=1.5 * there(t, 34, 8),
+                                 arms=[cover(13 * (1 - ease(t, 9, 5) * (1 - ease(t, 23, 6))))] if 9 <= t < 29 else []))
+    move('doze', 40, lambda t: L(eyes='tired' if t < 5 else 'shut' if t < 28 else 'wide' if t < 31 else lids(t, 33, otherwise='tired'),
+                                 dy=1 + 3.4 * ease(t, 4, 20) - 4.4 * ease(t, 27, 2) + ease(t, 31, 6), lean=-2 * ease(t, 8, 16) * (1 - ease(t, 27, 2)), fx=[snores(t)] if 14 < t < 27 else []))
 
-    # From one pose to the next: a blink with the hands on their way
-    way = {'thinking': lambda d: [chin(d)], 'working': lambda d: [typing(0, 0, d // 2)]}
-    into = {
-        'thinking': [L(arms=[chin(8)]), L(eyes='shut', arms=[chin(4)]), L(eyes='up', arms=[chin(1)])],
-        'working': [L(eyes='half', arms=[typing(0, 0, 4)]), L(eyes='shut', arms=[typing(0, 0, 2)]), L(eyes='down', arms=[typing()])],
-        'speaking': [L(eyes='half'), L(mouth='small')],
-        'happy': [L(eyes='shut'), L(eyes='smile', mouth='smile')],
-        'sad': [L(eyes='half'), L(eyes='shut', head=(0, 1))],
-        'surprised': [L(eyes='shut'), L(eyes='wide')],
-        'angry': [L(eyes='shut'), L(eyes='angry')],
-        'relaxed': [L(eyes='half'), L(eyes='calm')],
-        'sleep': hold((4, L(eyes='half')), (4, L(eyes='shut')), (4, L(eyes='half', head=(0, 1))), (4, L(eyes='shut', head=(0, 1), lean=1)), (4, L(eyes='shut', head=(1, 1), lean=2))),
-    }
-    for pose, steps in into.items():
-        m[f'idle>{pose}'] = steps
-        m[f'{pose}>idle'] = (steps[::-1] if pose != 'sleep' else hold((2, L(eyes='shut', head=(0, 1), lean=1)), (3, L(eyes='wide')), (2, L(eyes='shut'))))
-    for a in ('thinking', 'working', 'speaking'):
-        for b in ('thinking', 'working', 'speaking'):
+    # From one pose to the next
+    up = lambda t: L(eyes='up' if t > 2 else 'half', look=1, dx=0.8 * ease(t, 0, 5), lean=ease(t, 0, 5), arms=[chin(14 * (1 - ease(t, -1, 6)))])
+    keys = lambda t: L(eyes='down' if t > 2 else 'half', dy=0.8 * ease(t, 0, 5), arms=[typing(0, 0, 6 * (1 - ease(t, -1, 6)))])
+    move('idle>thinking', 5, up)
+    move('idle>working', 5, keys)
+    move('idle>speaking', 3, lambda t: L(eyes=('half', 'shut', 'open')[t], dx=0.2 * t))
+    move('idle>happy', 4, lambda t: L(eyes='shut' if t < 2 else 'smile', mouth='smile' if t else '', dy=0.3 * t, blush=t > 1))
+    move('idle>sad', 5, lambda t: L(eyes=('open', 'half', 'shut', 'half', 'sad')[t], dy=ease(t, 0, 5), dx=-0.6 * ease(t, 0, 5)))
+    move('idle>surprised', 2, lambda t: L(eyes=('half', 'wide')[t], dy=-0.6 * (t + 1)))
+    move('idle>angry', 4, lambda t: L(eyes=('half', 'shut', 'shut', 'angry')[t], dy=0.2 * t))
+    move('idle>relaxed', 4, lambda t: L(eyes=('half', 'half', 'calm', 'calm')[t], mouth='smile' if t > 2 else ''))
+    move('idle>sleep', 24, lambda t: L(eyes='half' if t < 5 or 8 <= t < 11 else 'shut', dy=1.6 * ease(t, 2, 20), dx=-1 * ease(t, 6, 16), lean=-1.5 * ease(t, 6, 16)))
+    for name in [name for name in m if name.startswith('idle>')]:
+        m[name[5:] + '>idle'] = m[name][::-1]
+    m['sleep>idle'] = [L(eyes='shut' if t < 3 else 'wide' if t < 5 else 'half', dy=1.6 - 2.2 * ease(t, 1, 3) + 0.6 * ease(t, 4, 4), dx=-1 + ease(t, 1, 4), lean=-1.5 + 1.5 * ease(t, 1, 4)) for t in range(8)]
+    busy = ('thinking', 'working', 'speaking')
+    for a in busy:
+        for b in busy:
             if a != b:
-                m[f'{a}>{b}'] = into[a][::-1][1:] + into[b][:-1]
+                m[f'{a}>{b}'] = (m[f'{a}>idle'] if a != 'speaking' else []) + (m[f'idle>{b}'] if b != 'speaking' else [])
     return m
 
 
 def main():
-    out = Path(__file__).resolve().parent.parent / 'ascii' / 'girl.json'
-    tones = list(TONES)
-    if len(tones) > len(LETTERS):
-        raise SystemExit(f'{len(tones)} tones, room for {len(LETTERS)}')
-    letter = {tone: LETTERS[i] for i, tone in enumerate(tones)}
-    solid = {tone: sum(int(color[i:i + 2], 16) for i in (0, 2, 4)) > 420 for tone, color in TONES.items()}
+    out = HERE.parent / 'ascii' / 'girl.json'
     sizes = {}
     for name, size in (('large', BIG), ('small', LITTLE)):
         lines, clips = {}, {}
         for move, looks in moves().items():
+            grids = drawn(move) if name == 'large' and move in POSES['poses'] else [Picture(size, t, **look).grid for t, look in enumerate(looks)]
             clips[move] = []
-            for look in looks:
+            for grid in grids:
                 frame = []
-                for row in Picture(size, **look).grid:
-                    # A light tone is always drawn as a block by the players, a dark one never.
-                    glyphs = ''.join(' ' if not c else c[0] if c[0] != '#' else '@' for c in row).rstrip()
-                    colors = ''.join(' ' if not c else letter[c[1]] for c in row)[:len(glyphs)]
-                    for cell in row:
-                        assert not cell or (cell[0] == '#') <= solid[cell[1]], (move, cell)
-                    frame.append(lines.setdefault(f'{glyphs}\t{colors}', len(lines)))
+                for row in grid:
+                    glyphs = ''.join(' ' if not c else '@' if c[0] == '#' else c[0] for c in row).rstrip()
+                    tones = ''.join(' ' if not c else c[1] for c in row)[:len(glyphs)]
+                    assert all(not c or c[0] != '#' or c[1] in SOLID for c in row), (name, move)
+                    frame.append(lines.setdefault(f'{glyphs}\t{tones}', len(lines)))
                 clips[move].append(frame)
         sizes[name] = {'columns': size.columns, 'rows': size.rows, 'lines': list(lines), 'clips': clips}
-    out.write_text(json.dumps({'fps': 8, 'palette': [TONES[t] for t in tones], 'sizes': sizes}, separators=(',', ':'), ensure_ascii=False), encoding='utf-8', newline='\n')
+    out.write_text(json.dumps({'fps': 8, 'palette': list(PALETTE.values()), 'sizes': sizes}, separators=(',', ':'), ensure_ascii=False), encoding='utf-8', newline='\n')
     print(out.stat().st_size // 1024, 'KB,', len(sizes['large']['clips']), 'clips')
 
 

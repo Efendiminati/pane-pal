@@ -1,4 +1,4 @@
-// Plays her character frames in the terminal. They are drawn by hand in tools/draw_girl.py.
+// Plays her character frames in the terminal. They are drawn by tools/draw_girl.py.
 // terminal/girl.py and terminal/companion.mjs in hermes-avatar are ports of this player.
 import { type Cell, crop, EMPTY, type Grid, type Pose } from './cells'
 
