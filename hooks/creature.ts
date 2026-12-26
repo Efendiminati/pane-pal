@@ -1,14 +1,16 @@
 // Claude's little creature for the terminal, drawn with block characters: every cell is split into
 // 2x2 dots and shown as the block that has the same dots filled.
+import { act, ACT_TICKS, type Dot } from './acts'
 import { type Cell, EMPTY, type Grid, type Pose } from './cells'
 
 const COLUMNS = 26
 const ROWS = 4
+const STROLL_TICKS = 320
 const SKIN = 0xd97757
 const DIM = 0x8a8a96
 const BLOCKS = ' ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█' // by filled dots: 1 top left, 2 top right, 4 bottom left, 8 bottom right
 
-type Body = {
+export type Body = {
   x: number // dots from the left
   lift?: number // dots off the ground
   eyes?: 'open' | 'shut' | 'left' | 'right' | 'up'
@@ -40,14 +42,26 @@ function dots({ x, lift = 0, eyes = 'open', arms = [0, 0], legs = [0, 1, 2, 3], 
   return on
 }
 
-function draw(body: Body, extras: [column: number, row: number, glyph: string, color: number][] = []): Grid {
-  const on = dots(body)
+/** One terminal cell for its four dots. A cell has room for two colors, so the two most common win. */
+function block(colors: (number | undefined)[]): Cell {
+  const filled = colors.filter(c => c !== undefined)
+  if (filled.length === 0) return EMPTY
+  const count = (color: number) => filled.filter(c => c === color).length
+  const [color, back] = [...new Set(filled)].sort((a, b) => count(b) - count(a)) as [number, number?]
+  const isTwoTone = back !== undefined && filled.length === 4
+  const mask = colors.reduce<number>((sum, c, i) => sum + (c !== undefined && !(isTwoTone && c === back) ? 1 << i : 0), 0)
+  return { glyph: BLOCKS[mask]!, color, ...(isTwoTone && { back }) }
+}
+
+function draw(body: Body, extras: [column: number, row: number, glyph: string, color: number][] = [], props: Dot[] = []): Grid {
+  const on = new Map<number, number>()
+  for (const [x, y, color] of props) if (x >= 0 && x < COLUMNS * 2 && y >= 0 && y < ROWS * 2) on.set(y * COLUMNS * 2 + x, color)
+  for (const dot of dots(body)) on.set(dot, SKIN)
   const cells: Cell[] = []
   for (let row = 0; row < ROWS; row++) {
     for (let column = 0; column < COLUMNS; column++) {
       const at = row * 2 * COLUMNS * 2 + column * 2
-      const mask = [at, at + 1, at + COLUMNS * 2, at + COLUMNS * 2 + 1].reduce((sum, dot, i) => sum + (on.has(dot) ? 1 << i : 0), 0)
-      cells.push(mask === 0 ? EMPTY : { glyph: BLOCKS[mask]!, color: SKIN })
+      cells.push(block([at, at + 1, at + COLUMNS * 2, at + COLUMNS * 2 + 1].map(dot => on.get(dot))))
     }
   }
   for (const [column, row, glyph, color] of extras) {
@@ -94,8 +108,12 @@ export function creature(pose: Pose, tick: number): Grid {
       return draw({ x: home, low: true, eyes: 'shut' }, [0, 1, 2].slice(0, drift).map(i => [side + i * 2, 2 - i, i === 2 ? 'Z' : 'z', DIM]))
     }
     default: {
-      // Stands and looks around, then strolls to the other side now and again.
-      const lap = tick % 320
+      // Stands and looks around, strolls to the other side and back, then plays one of its scenes.
+      const lap = tick % (STROLL_TICKS + ACT_TICKS)
+      if (lap >= STROLL_TICKS) {
+        const { body, props } = act(Math.floor(tick / (STROLL_TICKS + ACT_TICKS)), lap - STROLL_TICKS)
+        return draw(body, [], props)
+      }
       const far = 32
       const walking = (lap >= 120 && lap < 168) || lap >= 272
       const part = lap < 120 ? 0 : lap < 168 ? (lap - 120) / 48 : lap < 272 ? 1 : 1 - (lap - 272) / 48

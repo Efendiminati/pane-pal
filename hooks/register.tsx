@@ -21,7 +21,7 @@ const FRAME_MS = 125
 const SLEEP_AFTER_MS = 3 * 60_000
 
 let isTerminal = false
-let pal: Pal = 'creature' // what a terminal session shows
+let pal: Pal = 'off' // what a terminal session shows, once the saved choice is read
 let isThrough = false // the chat runs through her instead of beside her
 let girlFrames: Girl | null = null
 let tick = 0
@@ -143,7 +143,7 @@ async function showPal($: EngineInterface, next: Pal): Promise<void> {
   if (next === 'girl') {
     girlFrames ??= JSON.parse(await $.fs.read(`${$.plugin.root}/ascii/girl.json`)) as Girl
   }
-  if (next === 'window') launchWindow($)
+  if (next === 'window' && statePath !== '') launchWindow($) // at startup the path comes a little later
   $.ui.invalidate('ui.render')
 }
 
@@ -160,6 +160,13 @@ function animate($: EngineInterface): void {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
+    isTerminal = e.surface === 'terminal'
+    if (isTerminal) {
+      // Before anything slower, so the first picture is the one that was chosen.
+      const saved = await $.store.get('pal').catch(() => undefined)
+      isThrough = (await $.store.get('through').catch(() => undefined)) === true
+      await showPal($, PALS.find(p => p === saved) ?? 'creature').catch(err => $.ui.log(`pane-pal: ${String(err)}`, { to: 'debug' }))
+    }
     const started = await next(e)
     await $.command.register({ name: 'companion', description: 'Open the pane-pal avatar. In a terminal: creature, girl, girl through, window or off' })
     const env = await $.process.hookEnv()
@@ -167,11 +174,8 @@ export const register: Register = on => {
     mood = 'idle'
     moodSince = Date.now()
     await writeState($)
-    isTerminal = e.surface === 'terminal'
     if (isTerminal) {
-      const saved = await $.store.get('pal')
-      isThrough = (await $.store.get('through')) === true
-      await showPal($, PALS.find(p => p === saved) ?? 'creature').catch(err => $.ui.log(`pane-pal: ${String(err)}`, { to: 'debug' }))
+      if (pal === 'window') launchWindow($)
       $.clock.every(FRAME_MS, () => animate($))
     } else launchWindow($)
     $.clock.every(1000, () => {

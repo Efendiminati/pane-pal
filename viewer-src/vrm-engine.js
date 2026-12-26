@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from '@pixiv/three-vrm-animation';
 import { createAvatarVfx, createSnoreSynth } from './avatar-vfx.js';
+import { createEyebags } from './eyebags.js';
 
 export const GESTURE_PRESETS = ['wave', 'nod', 'shake', 'bow', 'cheer'];
 
@@ -25,6 +26,17 @@ export const DEFAULT_SETTINGS = {
   idle_sleep_delay_s: 30,
   idle_sleep_snore: true,
   idle_bored_face: true,
+  tired_nights: true,
+  anim_wake: false,
+  anim_thinking: true,
+  anim_working: true,
+  anim_speaking: true,
+  anim_glance: true,
+  anim_look_around: true,
+  anim_tilt: true,
+  anim_stretch: true,
+  anim_shift: true,
+  anim_hands: true,
   vfx_enabled: true,
   look_at_cursor: true,
   click_interactions: true,
@@ -110,6 +122,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   loader.register((parser) => new VRMLoaderPlugin(parser));
 
   let currentVrm = null;
+  const eyebags = createEyebags(scene);
   let currentModelLabel = '';
   const trackedMaterials = new Map();
   const trackedMeshes = new Map();
@@ -163,7 +176,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     forcedSleep = false;
     snoreSynth.stop();
     // Deeply asleep -> stretch + yawn on the way up (a gesture started right after overrides it)
-    if (sleepWeight > 0.6 && !activeGesture && !currentAction) {
+    if (settings.anim_wake && sleepWeight > 0.6 && !activeGesture && !currentAction) {
       activeGesture = { name: 'wake', startedAt: performance.now(), durationMs: 1900 };
     }
     if (isSleeping) setSleepingFlag(false);
@@ -542,6 +555,8 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     applyPose(vrm, 0);
     vrm.update(0);
     frameAvatar(vrm);
+    eyebags.fit(vrm);
+    findTiredShapes(vrm);
 
     const ver = vrm.meta?.metaVersion === '1' ? 'VRM 1.0' : 'VRM 0.x';
     const title = vrm.meta?.name || vrm.meta?.title || label;
@@ -620,11 +635,69 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   let sleepJerkTimer = 10;
   let gestureEnv = 0;
   let boredW = 0; // half-lidded, slightly droopy idle face
+  // Tired from midnight to 6 in the morning, by this computer's clock
+  let tiredW = 0;
+  let tiredPreviewUntil = 0;
+  let nod = 0; // 0 = head up .. 1 = nodded off for a moment
+  let yawnW = 0;
+  let lidW = 0;
+  // Worried brows and a small mouth: VRoid face shapes that no expression of their own reaches
+  const TIRED_SHAPES = { Fcl_BRW_Sorrow: 0.35, Fcl_MTH_Small: 0.4 };
+  let tiredShapes = []; // [{ mesh, i, name, added }]
+  let tiredFaceW = 0;
+  function findTiredShapes(vrm) {
+    tiredShapes = [];
+    vrm.scene.traverse((o) => {
+      for (const [key, i] of Object.entries(o.morphTargetDictionary || {})) {
+        const name = Object.keys(TIRED_SHAPES).find((n) => key.endsWith(n));
+        if (name) tiredShapes.push({ mesh: o, i, name, added: 0 });
+      }
+    });
+  }
+  function moveTiredShapes(w) {
+    const closed = 1 - Math.min(1, (lipAa + lipIh + lipOu) * 4); // moving lips keep their own shape
+    for (const s of tiredShapes) {
+      const next = w * TIRED_SHAPES[s.name] * (s.name === 'Fcl_MTH_Small' ? closed : 1);
+      s.mesh.morphTargetInfluences[s.i] += next - s.added;
+      s.added = next;
+    }
+  }
+  let tiredAct = null; // { name: 'nod' | 'yawn', age, dur }
+  let tiredActTimer = 5;
+
+  function updateTired(dt) {
+    const late = (settings.tired_nights && new Date().getHours() < 6) || performance.now() < tiredPreviewUntil;
+    tiredW += ((late ? 1 : 0) - tiredW) * Math.min(1, dt * 0.8);
+    if (tiredW < 0.002 && !late) tiredW = 0;
+    const calm = tiredW > 0.5 && agentState === 'idle' && !lipTarget.active && !activeGesture && !currentAction &&
+      !reactionExpr && sleepWeight < 0.05;
+    let nodGoal = 0;
+    let yawnGoal = 0;
+    if (!calm) tiredAct = null;
+    else if (!tiredAct) {
+      tiredActTimer -= dt;
+      if (tiredActTimer <= 0) {
+        const name = Math.random() < 0.5 ? 'yawn' : 'nod';
+        tiredAct = { name, age: 0, dur: name === 'yawn' ? 3.4 : 4.2 };
+        tiredActTimer = 10 + Math.random() * 14;
+      }
+    } else {
+      tiredAct.age += dt;
+      const p = tiredAct.age / tiredAct.dur;
+      if (p >= 1) tiredAct = null;
+      // The head sinks slowly, then she catches herself
+      else if (tiredAct.name === 'nod') nodGoal = p < 0.8 ? smooth01(p / 0.75) : 0;
+      else yawnGoal = envelope(tiredAct.age, tiredAct.dur, 1.1, 0.9);
+    }
+    nod += (nodGoal - nod) * Math.min(1, dt * (nodGoal < nod ? 11 : 6));
+    yawnW += (yawnGoal - yawnW) * Math.min(1, dt * 8);
+  }
 
   function updateMotion(dt) {
     const k = Math.min(1, dt * 3.2);
     for (const s of Object.keys(stateW)) {
-      stateW[s] += ((agentState === s ? 1 : 0) - stateW[s]) * k;
+      const on = agentState === s && settings[`anim_${s}`] !== false;
+      stateW[s] += ((on ? 1 : 0) - stateW[s]) * k;
     }
 
     // Idle fidgets: one small action every 7-15 s while nothing else is going on
@@ -634,16 +707,18 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     if (idleAction) {
       idleAction.age += dt;
       const env = envelope(idleAction.age, idleAction.dur, 0.45, 0.6);
-      idleActionW = calm ? env : Math.max(0, idleActionW - dt * 3);
-      if (idleAction.age >= idleAction.dur || (!calm && idleActionW <= 0)) {
+      const playing = calm && settings[`anim_${idleAction.name}`];
+      idleActionW = playing ? env : Math.max(0, idleActionW - dt * 3);
+      if (idleAction.age >= idleAction.dur || (!playing && idleActionW <= 0)) {
         idleAction = null;
         idleActionW = 0;
         idleActionTimer = 7 + Math.random() * 8;
       }
     } else if (calm) {
       idleActionTimer -= dt;
-      if (idleActionTimer <= 0) {
-        const name = IDLE_ACTIONS[Math.floor(Math.random() * IDLE_ACTIONS.length)];
+      const enabled = IDLE_ACTIONS.filter((a) => settings[`anim_${a}`]);
+      if (idleActionTimer <= 0 && enabled.length) {
+        const name = enabled[Math.floor(Math.random() * enabled.length)];
         const dur = name === 'look_around' ? 3.4 : name === 'stretch' ? 2.8 : 2.2 + Math.random() * 0.8;
         idleAction = { name, age: 0, dur, side: Math.random() < 0.5 ? -1 : 1 };
       }
@@ -948,6 +1023,18 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       P.headX += -gazeY * 0.14 * awake;
     }
 
+    // Tired: slumped shoulders, heavy head, slow sway; now and then she nods off or yawns
+    if (tiredW > 0.001) {
+      const k = tiredW * awake;
+      P.spineX += 0.05 * k;
+      P.chestX += 0.03 * k;
+      P.lShZ -= 0.06 * k;
+      P.rShZ += 0.06 * k;
+      P.headX += (0.1 + 0.3 * nod - 0.2 * yawnW) * k;
+      P.neckZ += (0.1 + 0.07 * nod + Math.sin(t * 0.5) * 0.025) * k;
+      P.chestX -= 0.05 * yawnW * k;
+    }
+
     // Sleep pose blended over everything: limp arms, sinking head, dozing sway
     if (sleepWeight > 0.001) {
       const sb = Math.sin(t * 1.15);
@@ -1069,6 +1156,10 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
         } else if (sleepWeight > 0.15) {
           activeExpr = 'relaxed';
           activeGoal = 0.28 * sleepWeight;
+        } else if (tiredW > 0.5) {
+          // A hint of a sleepy smile; less of it while her lips move
+          activeExpr = 'relaxed';
+          activeGoal = (agentState === 'speaking' ? 0.06 : 0.1) * tiredW;
         } else if (boredW > 0.01) {
           // Bored: brows droop a touch (the lids are lowered below, with the blink)
           activeExpr = 'sad';
@@ -1111,6 +1202,10 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       targetAa = Math.max(targetAa, 0.75 * yawn);
       targetOu = Math.max(targetOu, 0.3 * yawn);
     }
+    if (yawnW > 0.001) {
+      targetAa = Math.max(targetAa, 0.7 * yawnW);
+      targetOu = Math.max(targetOu, 0.3 * yawnW);
+    }
     const atkRate = Math.max(4, Math.min(40, Number(settings.tts_lip_attack ?? 18)));
     const relRate = Math.max(2, Math.min(35, Number(settings.tts_lip_release ?? 9.5)));
     const atk = Math.min(1, dt * atkRate);
@@ -1141,10 +1236,11 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       let blinkWeight = 0;
       if (blinkPhase > 0) {
         blinkPhase += dt;
-        const half = BLINK_DURATION * 0.5;
+        const blinkTime = BLINK_DURATION * (1 + 1.5 * tiredW); // tired eyes close slowly
+        const half = blinkTime * 0.5;
         if (blinkPhase < half) {
           blinkWeight = blinkPhase / half;
-        } else if (blinkPhase < BLINK_DURATION) {
+        } else if (blinkPhase < blinkTime) {
           blinkWeight = 1 - (blinkPhase - half) / half;
         } else {
           blinkPhase = 0;
@@ -1167,6 +1263,13 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       const lid = (0.4 + Math.max(0, Math.sin(elapsed * 0.37)) * 0.08) * boredW;
       finalBlink = lid + (1 - lid) * finalBlink;
     }
+    if (tiredW > 0.001) {
+      // Heavy lids in every state, open wider while she talks or reacts; a smile already narrows them
+      const busy = lipTarget.active || agentState === 'speaking' || reactionNow;
+      const heavy = Math.max(busy ? 0.3 : 0.46, 0.97 * nod, 0.9 * yawnW) * tiredW * Math.max(0, 1 - exprWeights.happy * 0.85);
+      lidW += (heavy - lidW) * Math.min(1, dt * 7);
+      finalBlink = Math.max(finalBlink, lidW);
+    } else lidW = 0;
     if (sleepWeight > 0.001) {
       finalBlink = Math.max(finalBlink, Math.min(1, sleepWeight * 1.15));
     }
@@ -1284,6 +1387,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     elapsed += dt;
 
     if (currentVrm) {
+      updateTired(dt);
       updateMotion(dt);
       updateLookAt(dt);
       if (currentAction && mixer) {
@@ -1292,7 +1396,11 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
         applyPose(currentVrm, elapsed);
       }
       updateExpressions(currentVrm, dt);
+      moveTiredShapes(0); // take last frame's off before the expressions are worked out
       currentVrm.update(dt);
+      tiredFaceW += ((reactionExpr || manualExpr !== 'neutral' ? 0 : tiredW) - tiredFaceW) * Math.min(1, dt * 6);
+      moveTiredShapes(tiredFaceW);
+      eyebags.update(tiredW);
       updateBehaviorsAndVfx(dt);
     }
 
@@ -1349,6 +1457,11 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       reactionExpr = name;
       reactionIntensity = Math.max(0.1, Math.min(1, Number(strength) || 0.9));
       reactionUntil = performance.now() + Math.max(500, dur);
+    },
+    previewTired(ms = 25000) {
+      wakeUp();
+      tiredPreviewUntil = performance.now() + ms;
+      tiredActTimer = 3;
     },
     setAgentState(nextState) {
       const prev = agentState;
@@ -1415,6 +1528,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       canvas?.removeEventListener('pointerup', handleCanvasPointerUp);
       stopAnimation();
       scene.remove(lookTarget);
+      eyebags.clear();
       vfx.dispose();
       snoreSynth.dispose();
       ro.disconnect();

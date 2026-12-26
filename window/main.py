@@ -8,6 +8,7 @@ One window per machine: a second launch exits at once, unless its files are newe
 import base64
 import ctypes
 import http.server
+import importlib.util
 import json
 import math
 import os
@@ -23,6 +24,7 @@ from ctypes import wintypes
 
 # Speech has to start without a click on the page first.
 os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--autoplay-policy=no-user-gesture-required")
+os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")  # pythonw has no console to draw them on
 
 import webview  # noqa: E402
 
@@ -56,8 +58,11 @@ DEFAULTS = {
     "camera_distance": 1.9, "camera_y_offset": -0.1, "camera_x_offset": 0.0,
     "camera_yaw": 0, "camera_tilt": 0, "camera_fov": 28,
     "idle_breathing": True, "idle_blink": True, "idle_sway": True, "relaxed_arms": True,
-    "idle_bored_face": True, "vfx_enabled": True, "look_at_cursor": True, "click_interactions": True,
+    "idle_bored_face": True, "tired_nights": True, "vfx_enabled": True, "look_at_cursor": True, "click_interactions": True,
     "idle_sleep_enabled": True, "idle_sleep_delay_s": 180, "idle_sleep_snore": False,
+    "anim_wake": False, "anim_thinking": True, "anim_working": True, "anim_speaking": True,
+    "anim_glance": True, "anim_look_around": True, "anim_tilt": True, "anim_stretch": True,
+    "anim_shift": True, "anim_hands": True,
     "default_expression": "neutral",
     # voice
     "speak": True,
@@ -68,6 +73,8 @@ DEFAULTS = {
     "voice": "",  # "" = pick an installed voice by language
     "online": False,  # Microsoft's online voices through edge-tts; sends the reply text out
     "voice_tr": "tr-TR-EmelNeural", "voice_en": "en-US-EmmaMultilingualNeural",
+    "local": False,  # Supertonic voices, made on this computer; used before the online ones
+    "local_voice_tr": "F5", "local_voice_en": "F5",
     "volume": 90,
     "rate": 100,
     "pitch": 0.0,  # semitones
@@ -95,6 +102,7 @@ EDGE_VOICES = (
     "en-US-BrianMultilingualNeural", "en-US-AnaNeural", "en-US-AriaNeural", "en-US-JennyNeural",
     "en-US-GuyNeural", "en-GB-SoniaNeural", "en-GB-RyanNeural",
 )
+LOCAL_VOICES = tuple(f"{kind}{n}" for kind in "FM" for n in range(1, 6))
 CHOICES = {
     "background": ("transparent", "dark", "light", "custom"),
     "default_expression": EMOTIONS,
@@ -102,6 +110,7 @@ CHOICES = {
     "reader": ("claude", "ollama"),
     "language": ("auto", "tr", "en"),
     "voice_tr": EDGE_VOICES, "voice_en": EDGE_VOICES,
+    "local_voice_tr": LOCAL_VOICES, "local_voice_en": LOCAL_VOICES,
 }
 PLACE = ("x", "y", "dock_dx", "dock_dy", "width", "height", "scale")
 COLOR = re.compile(r"#[0-9a-fA-F]{6}")
@@ -273,6 +282,69 @@ def ollama(path, body=None, timeout=3):
         return json.load(answer)
 
 
+def has_package(name):
+    return importlib.util.find_spec(name) is not None
+
+
+class LocalVoices:
+    """Supertonic 3, which speaks on this computer. The first use downloads its model in the background."""
+
+    def __init__(self, note):
+        self.note = note
+        self.lock = threading.Lock()
+        self.engine = None
+        self.fetching = False
+
+    def load(self):
+        with self.lock:
+            if not self.engine:
+                from supertonic import TTS
+
+                self.engine = TTS(auto_download=True)
+            return self.engine
+
+    def prepare(self):
+        """True when it can speak now. Otherwise starts the download, unless one is running."""
+        if self.engine:
+            return True
+        from supertonic.loader import get_cache_dir, has_all_onnx_modules
+
+        if not self.fetching and has_all_onnx_modules(get_cache_dir()):
+            return True
+        self.note("Downloading the Supertonic voices (about 400 MB). This can take several minutes.")
+        if not self.fetching:
+            self.fetching = True
+            threading.Thread(target=self.fetch, daemon=True).start()
+        return False
+
+    def fetch(self):
+        try:
+            self.load()
+            self.note("The Supertonic voices are ready.")
+        except Exception as err:
+            self.note(f"Could not get the Supertonic voices: {err}")
+        self.fetching = False
+
+    def say(self, text, lang, voice, pitch):
+        """MP3 bytes. Spoken slower and played faster (or the reverse), which moves only the pitch."""
+        import io
+
+        import numpy
+        import soundfile
+
+        engine = self.load()
+        ratio = 2 ** (pitch / 12)
+        with self.lock:
+            wave, _ = engine.synthesize(text, voice_style=engine.get_voice_style(voice_name=voice), lang=lang,
+                                        speed=max(0.7, min(2.0, 1.05 / ratio)))
+        wave = numpy.asarray(wave).squeeze()
+        if pitch:
+            wave = numpy.interp(numpy.arange(0, len(wave) - 1, ratio), numpy.arange(len(wave)), wave)
+        out = io.BytesIO()
+        soundfile.write(out, wave, engine.sample_rate, format="MP3")
+        return out.getvalue()
+
+
 class Settings:
     def __init__(self):
         self.lock = threading.Lock()
@@ -351,9 +423,9 @@ def is_shown(hwnd):
 class Placer(threading.Thread):
     """Owns where the avatar window is: docking, dragging, size, stacking and the clear background."""
 
-    def __init__(self, window, settings):
+    def __init__(self, window, settings, close):
         super().__init__(daemon=True)
-        self.window, self.settings = window, settings
+        self.window, self.settings, self.close = window, settings, close
         self.drag = None
         self.claude = None
         self.was_docked = False
@@ -477,7 +549,7 @@ class Placer(threading.Thread):
             self.clear_background()
         claude = self.find_dock(slow)
         if self.was_docked and not claude:
-            self.window.destroy()  # Claude was closed; the next session opens her again
+            self.close()  # Claude was closed; the next session opens her again
             return False
         shown = not claude or is_shown(claude)
         if shown != self.visible:
@@ -517,11 +589,14 @@ class Api:
     def __init__(self, settings):
         self._settings = settings
         self._placer = None
+        self._window = None
         self._panel = None
+        self._closing = threading.Lock()
         self._note = ""
         self._look = {"model": "", "materials": [], "meshes": []}
         self._action = {"id": 0}
         self._files = ""
+        self._local = LocalVoices(self.note)
 
     def state(self):
         try:
@@ -540,12 +615,8 @@ class Api:
 
     def options(self):
         """What the settings page needs once: limits, choices and defaults."""
-        try:
-            import edge_tts  # noqa: F401
-            online = True
-        except ImportError:
-            online = False
-        return json.dumps({"ranges": RANGES, "choices": CHOICES, "defaults": DEFAULTS, "online_ready": online})
+        return json.dumps({"ranges": RANGES, "choices": CHOICES, "defaults": DEFAULTS,
+                           "online_ready": has_package("edge_tts"), "local_ready": has_package("supertonic")})
 
     def ollama_models(self):
         """Takes a few seconds when Ollama is not running, so the page asks for it on its own."""
@@ -557,6 +628,8 @@ class Api:
     def set(self, key, value):
         if (value := clean(key, value)) is not None:
             self._settings.update({key: value})
+            if key == "local" and value:
+                self._try_local(self._local.prepare)  # so a download starts now, not at the first reply
 
     def reset(self, keys):
         self._settings.update({k: DEFAULTS[k] for k in keys if k in DEFAULTS and k != "appearance"})
@@ -630,8 +703,20 @@ class Api:
     def note(self, text):
         self._note = str(text)[:200]
 
+    def _try_local(self, work):
+        try:
+            return work()
+        except Exception as err:
+            self.note(f"Supertonic voice failed: {err}")
+            return None
+
     def tts(self, text, lang):
-        """MP3 of the text as base64, or "" when the online voice cannot be used."""
+        """MP3 of the text as base64, or "" to use an installed voice."""
+        if self._settings["local"]:  # never falls back to the online voices: those send the text out
+            voice = self._settings["local_voice_tr" if lang == "tr" else "local_voice_en"]
+            mp3 = self._try_local(lambda: self._local.prepare()
+                                  and self._local.say(text, lang, voice, self._settings["pitch"]))
+            return base64.b64encode(mp3).decode() if mp3 else ""
         if not self._settings["online"]:
             return ""
         try:
@@ -668,8 +753,13 @@ class Api:
         self._panel.events.closed += closed
 
     def close(self):
-        for window in list(webview.windows):
-            window.destroy()
+        """Only the avatar window, and only once: pywebview shows an error box when a window is closed twice."""
+        if self._closing.acquire(blocking=False):
+            self._window.destroy()
+
+    def _close_panel(self):
+        if self._panel:
+            self._panel.destroy()
 
 
 def claim():
@@ -729,10 +819,11 @@ def main():
         width=settings["width"], height=settings["height"], frameless=True, easy_drag=False,
         min_size=(100, 100), on_top=True, transparent=True, focus=False,
     )
-    api._placer = Placer(window, settings)
+    api._window = window
+    api._placer = Placer(window, settings, api.close)
     window.events.shown += api._placer.start
     threading.Thread(target=make_way, args=(guard, settings, api.close), daemon=True).start()
-    window.events.closed += api.close  # the settings window must not outlive her
+    window.events.closed += api._close_panel  # the settings window must not outlive her
     settings.update({"open": True})  # so the mod only asks Claude while someone is listening
     webview.start(http_server=True)
     if guard.fileno() != -1:  # not when a newer window took over

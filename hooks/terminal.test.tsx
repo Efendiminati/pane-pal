@@ -1,5 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
+import { act, ACT_TICKS } from './acts'
 import { freeColumns, tableColumns } from './chat'
 import { crop, type Grid, pack, type Pose } from './cells'
 import { creature } from './creature'
@@ -27,7 +28,7 @@ test('standing still the creature has the shape of the one Claude Code draws', (
 test('every pose draws whole, single-width pictures that move', () => {
   for (const pose of POSES) {
     const seen = new Set<string>()
-    for (let tick = 0; tick < 330; tick++) {
+    for (let tick = 0; tick < 4 * (320 + ACT_TICKS); tick++) {
       const grid = creature(pose, tick)
       expect(grid.cells.length).toBe(grid.columns * grid.rows)
       expect(grid.cells.every(c => c.glyph.length === 1)).toBe(true)
@@ -35,6 +36,23 @@ test('every pose draws whole, single-width pictures that move', () => {
     }
     expect(seen.size > 1).toBe(true)
   }
+})
+
+test('every scene begins and ends where a stroll does, with nothing left behind', () => {
+  for (let turn = 0; turn < 4; turn++) {
+    const seen = new Set<string>()
+    for (let t = 0; t < ACT_TICKS; t++) seen.add(JSON.stringify(act(turn, t)))
+    expect(seen.size > 20).toBe(true)
+    expect(act(turn, 0).body.x).toBe(1)
+    const last = act(turn, ACT_TICKS - 1)
+    expect(last.body.x).toBe(1)
+    expect(last.props.filter(([x, y]) => x < 52 && y < 8)).toEqual([])
+  }
+})
+
+test('left idle the creature builds a snowman, in more than its own color', () => {
+  const colors = new Set(creature('idle', 320 + 120).cells.flatMap(c => [c.color, c.back]))
+  expect([0xd97757, 0xeef4fb, 0xe8923a, 0x6b6b72].every(c => colors.has(c))).toBe(true)
 })
 
 test('a small seat keeps the top middle', () => {
