@@ -4,7 +4,7 @@ import { act, ACT_TICKS } from './acts'
 import { freeColumns, tableColumns } from './chat'
 import { crop, type Grid, pack, type Pose } from './cells'
 import { creature } from './creature'
-import { type Girl, player, type Player, sizeFor } from './girl'
+import { girl, type Girl } from './girl'
 
 const POSES: Pose[] = ['idle', 'thinking', 'working', 'speaking', 'happy', 'sad', 'sleep']
 
@@ -62,55 +62,15 @@ test('a small seat keeps the top middle', () => {
   expect(small.cells[0]).toEqual(grid.cells[8])
 })
 
-// One row of glyphs a frame: the clip's own letter, so a picture tells which clip it came from.
-function pretend(): Girl {
-  const names: Record<string, [string, number]> = {
-    idle: ['i', 3], working: ['w', 3], happy: ['h', 3], sleep: ['z', 3], tired: ['t', 3],
-    'idle>working': ['1', 2], 'working>idle': ['2', 2], 'idle>happy': ['3', 2], 'happy>idle': ['4', 2],
-    wave: ['v', 4], glance: ['g', 2], yawn: ['y', 2],
-  }
-  const lines = Object.values(names).map(([letter]) => `${letter.repeat(20)}\t${'a'.repeat(20)}`)
-  const clips = Object.fromEntries(Object.entries(names).map(([name, [, count]], i) => [name, Array.from({ length: count }, () => [i, i, i, i])]))
-  const size = { columns: 20, rows: 4, lines, clips }
-  return { palette: ['806cb8'], sizes: { large: size, small: size } }
-}
-const ROOM = { columns: 12, rows: 3 }
-const plays = (her: Player, pose: Pose, steps: number) => Array.from({ length: steps }, () => {
-  her.step(pose)
-  return her.picture('large', ROOM).cells[0]!.glyph
-}).join('')
-
 test('what she types shows on the last row there is room for', () => {
-  const her = player(pretend())
-  plays(her, 'working', 5)
-  const grid = her.picture('large', ROOM)
+  const frame: [string, string] = ['@'.repeat(80), 'a'.repeat(80)]
+  const poses = Object.fromEntries(POSES.map(p => [p, [frame, frame]])) as Girl['poses']
+  const her: Girl = { columns: 20, rows: 4, palette: ['806cb8'], poses }
+  const grid = girl(her, 'working', 3, { columns: 12, rows: 3 })
   expect([grid.columns, grid.rows, grid.cells.length]).toEqual([12, 3, 36])
   expect(grid.cells.every(c => c.back === undefined)).toBe(true) // a background would show between the words of the chat
-  expect(grid.cells.slice(0, 24).every(c => c.glyph === 'w')).toBe(true)
-  expect(grid.cells.slice(24).some(c => c.glyph === 'w')).toBe(false)
-})
-
-test('she goes from pose to pose through the clips between them', () => {
-  const her = player(pretend())
-  expect(plays(her, 'idle', 3)).toBe('iii')
-  expect(plays(her, 'working', 4)).toBe('11ww')
-  expect(plays(her, 'happy', 6)).toBe('2233hh') // no straight way, so by standing still
-  expect(plays(her, 'surprised', 4)).toBe('44ii') // a pose without frames is standing still
-})
-
-test('a move plays once, and left alone she finds something to do', () => {
-  const her = player(pretend(), () => 0)
-  her.play('wave')
-  expect(plays(her, 'idle', 5)).toBe('vvvii')
-  expect(plays(her, 'idle', 60)).toContain('iggi')
-  expect(plays(her, 'tired', 70)).toContain('tyyt')
-  expect(plays(her, 'working', 200)).toMatch(/^2?1*w+$/) // busy hands stay busy
-})
-
-test('the smaller size stands in where the larger does not fit', () => {
-  expect(sizeFor({ columns: 47, rows: 40 })).toBe('large')
-  expect(sizeFor({ columns: 30, rows: 40 })).toBe('small')
-  expect(sizeFor({ columns: 200, rows: 17 })).toBe('small')
+  expect(grid.cells.slice(0, 24).every(c => c.glyph === '@')).toBe(true)
+  expect(grid.cells.slice(24).some(c => c.glyph === '@')).toBe(false)
 })
 
 test('the chat makes room for her only where there is enough', () => {
