@@ -14,6 +14,16 @@ export const DEFAULT_SETTINGS = {
   background: 'studio',
   background_color: '#111318',
   exposure: 1.05,
+  // Lights circle her: turn 0 = in front, height 0 = level with her
+  light_turn: 31,
+  light_height: 43,
+  light_strength: 1.45,
+  light_color: '#ffffff',
+  rim_turn: -138,
+  rim_strength: 0.65,
+  rim_color: '#8fb3ff',
+  fill_strength: 1.15,
+  fill_color: '#eef4ff',
   camera_distance: 1.25,
   camera_y_offset: 0.0,
   camera_x_offset: 0.0,
@@ -110,16 +120,22 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   controls.update();
 
   // 3-point studio lighting
-  const hemi = new THREE.HemisphereLight(0xeef4ff, 0x262a38, 1.15);
-  scene.add(hemi);
+  const fillLight = new THREE.HemisphereLight(0xffffff, 0x262a38);
+  const keyLight = new THREE.DirectionalLight();
+  const rimLight = new THREE.DirectionalLight();
+  scene.add(fillLight, keyLight, rimLight);
 
-  const keyLight = new THREE.DirectionalLight(0xffffff, 1.45);
-  keyLight.position.set(1.2, 2.2, 2.0);
-  scene.add(keyLight);
-
-  const rimLight = new THREE.DirectionalLight(0x8fb3ff, 0.65);
-  rimLight.position.set(-1.6, 1.8, -1.8);
-  scene.add(rimLight);
+  function applyLights() {
+    const aim = (light, turn, height) =>
+      light.position.setFromSphericalCoords(3, THREE.MathUtils.degToRad(90 - height), THREE.MathUtils.degToRad(turn));
+    aim(keyLight, settings.light_turn, settings.light_height);
+    aim(rimLight, settings.rim_turn, 37);
+    for (const [light, name] of [[keyLight, 'light'], [rimLight, 'rim'], [fillLight, 'fill']]) {
+      light.intensity = settings[`${name}_strength`];
+      light.color.set(settings[`${name}_color`]);
+    }
+  }
+  applyLights();
 
   const loader = new GLTFLoader();
   loader.register((parser) => new VRMLoaderPlugin(parser));
@@ -1429,6 +1445,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     setSettings(patch, reframe = false) {
       Object.assign(settings, patch);
       renderer.toneMappingExposure = settings.exposure;
+      applyLights();
       asciiView.set({ on: patch.ascii, detail: patch.ascii_detail });
       if (patch.tts_volume !== undefined) audioVolume = Number(patch.tts_volume) || 0.9;
       if (patch.idle_sleep_enabled === false && !forcedSleep) wakeUp();
