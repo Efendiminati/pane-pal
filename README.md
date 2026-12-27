@@ -77,7 +77,7 @@ Her frames in `ascii/girl.json` are made from pictures of the 3D avatar by `tool
 |---|---|
 | Window | attach to Claude, on top, lock, exact position, width, height, size, opacity, background |
 | Avatar | add your own `.vrm` models and switch between them |
-| Look | the terminal look and how fine it is, tint each material, show or hide each part, saved per model |
+| Look | blush, the terminal look and how fine it is, tint each material, show or hide each part, saved per model |
 | Camera | distance, height, sideways, turn, tilt, field of view |
 | Light | ready-made lighting (studio, soft, sunset, moonlight, neon, dramatic), brightness, then color, strength and direction of the main light, the light from behind and the light all around |
 | Motion | breathing, blinking, fidgets, a switch for each move, sleep, tired nights, effects, resting face, gestures, your own `.vrma` animations |
