@@ -51,7 +51,18 @@ const PAGES = {
     note('On the avatar: Shift + drag turns the camera, Ctrl + scroll changes the distance.'),
     ['range', 'camera_distance', 'Distance', .01], ['range', 'camera_y_offset', 'Height', .01], ['range', 'camera_x_offset', 'Sideways', .01],
     ['range', 'camera_yaw', 'Turn °'], ['range', 'camera_tilt', 'Tilt °'], ['range', 'camera_fov', 'Field of view °'],
+  ],
+  Light: [
+    lightings,
     ['range', 'exposure', 'Brightness', .01],
+    heading('Main light'),
+    ['color', 'light_color', 'Color'], ['range', 'light_strength', 'Strength', .01],
+    ['range', 'light_turn', 'Direction °'], ['range', 'light_height', 'Height °'],
+    heading('Light from behind'),
+    ['color', 'rim_color', 'Color'], ['range', 'rim_strength', 'Strength', .01], ['range', 'rim_turn', 'Direction °'],
+    heading('Light all around'),
+    note('Fills the shadows. Lower it for more contrast.'),
+    ['color', 'fill_color', 'Color'], ['range', 'fill_strength', 'Strength', .01],
   ],
   Motion: [
     ['checks', { idle_breathing: 'Breathing', idle_blink: 'Blinking', idle_sway: 'Swaying and fidgets', relaxed_arms: 'Relaxed arms',
@@ -101,6 +112,15 @@ const PAGES = {
     ['select', 'emotion_model', 'Ollama model', { '': 'First installed' }],
     () => el('p', { id: 'ollama_hint' }),
   ],
+};
+// Ready-made lighting. Each one fills in the settings below it; the brightness stays as it is.
+const LIGHTINGS = {
+  Studio: {}, // the defaults
+  Soft: { light_turn: 10, light_height: 30, light_strength: 0.9, light_color: '#fff4ea', rim_strength: 0.3, rim_color: '#ffffff', fill_strength: 2, fill_color: '#fff6f0' },
+  Sunset: { light_turn: 55, light_height: 20, light_strength: 1.7, light_color: '#ffc896', rim_turn: -120, rim_strength: 1.2, rim_color: '#ff8f8f', fill_strength: 0.9, fill_color: '#d9b8d8' },
+  Moonlight: { light_turn: -45, light_height: 55, light_strength: 1.1, light_color: '#8fb0ff', rim_turn: 140, rim_strength: 1.6, rim_color: '#cfe0ff', fill_strength: 0.6, fill_color: '#5a6cb8' },
+  Neon: { light_turn: 70, light_height: 10, light_strength: 1.3, light_color: '#ff2fae', rim_turn: -95, rim_strength: 1.8, rim_color: '#00b8ff', fill_strength: 0.35, fill_color: '#7a4cff' },
+  Dramatic: { light_turn: 75, light_height: 35, light_strength: 2, light_color: '#fff1d6', rim_strength: 0.4, fill_strength: 0.1 },
 };
 let opts, state, api, page = 'Window', wantedVoice = '';
 const fields = {}; // setting name -> its controls
@@ -169,6 +189,15 @@ function show(key, force) {
     if (f.type === 'checkbox') f.checked = state.values[key];
     else if (force || f !== document.activeElement || f.type === 'range') f.value = state.values[key];
   }
+}
+
+function lightings() {
+  const keys = Object.keys(opts.defaults).filter(k => /^(light|rim|fill)_/.test(k));
+  return el('div', {}, el('h3', { textContent: 'Ready-made' }), el('div', { className: 'buttons' },
+    ...Object.entries(LIGHTINGS).map(([name, values]) => el('button', { textContent: name, onclick: async () => {
+      for (const key of keys) await api.set(key, values[key] ?? opts.defaults[key]);
+      refresh();
+    } }))));
 }
 
 function placement() {

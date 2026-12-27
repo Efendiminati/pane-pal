@@ -101,7 +101,7 @@ export function createAsciiConverter() {
           glyph = (isHair ? HAIR : SHIRT)[spot];
         }
         [r, g, b] = isHair ? [0.5, 0.42, 0.72] : [0.27, 0.29, 0.5];
-      } else if (r > 1.5 * g && r > 1.15 * b) [r, g, b] = [0.86, 0.13, 0.2]; // red eyes
+      } else if (r > 1.5 * g && r > 1.15 * b && g < 0.4) [r, g, b] = [0.86, 0.13, 0.2]; // red eyes, not skin in warm light
       glyphs[cell] = glyph;
       colors.set([r * 255, g * 255, b * 255], cell * 3);
     }
