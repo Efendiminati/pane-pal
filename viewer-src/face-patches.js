@@ -1,25 +1,40 @@
-// Tired shadows under the eyes: two soft patches laid on the face, following the head.
+// Tired shadows under the eyes and blush on the cheeks: soft patches laid on the face, following the head.
 import * as THREE from 'three';
 
 const EYE_GAP = 0.083; // between the eyes of the model the sizes below were drawn for, in meters
 const COLUMNS = 12;
-const STRENGTH = 0.13; // 1 looks like a black eye
 
-// A crescent along the lower lid that sags toward the nose. The patch takes its color away from the
-// skin (skin x (1 - patch)), so it looks right in any light and black means no change.
-function patch(side) {
+// A patch takes its color away from the skin (skin x (1 - patch)), so it looks right in any light and
+// black means no change. Sizes and distances from the eye are in meters; `out` is away from the nose.
+const EYEBAGS = {
+  width: 0.046, height: 0.026, out: -0.003, down: 0.0195, blur: 6, color: '#578a69',
+  strength: 0.13, // 1 looks like a black eye
+  // A crescent along the lower lid that sags toward the nose
+  draw(q, side) {
+    q.moveTo(14, 16);
+    q.quadraticCurveTo(48, 32, 82, 16);
+    q.quadraticCurveTo(side > 0 ? 40 : 56, 66, 14, 16);
+  },
+};
+const BLUSH = {
+  width: 0.05, height: 0.032, out: 0.006, down: 0.034, blur: 9, color: '#007a46',
+  strength: 0.4,
+  draw(q) {
+    q.ellipse(48, 32, 25, 12, 0, 0, Math.PI * 2);
+  },
+};
+
+function patch(kind, side) {
   const c = document.createElement('canvas');
   c.width = 96;
   c.height = 64;
   const q = c.getContext('2d');
   q.fillStyle = '#000000';
   q.fillRect(0, 0, 96, 64);
-  q.filter = 'blur(6px)';
-  q.fillStyle = '#578a69';
+  q.filter = `blur(${kind.blur}px)`;
+  q.fillStyle = kind.color;
   q.beginPath();
-  q.moveTo(14, 16);
-  q.quadraticCurveTo(48, 32, 82, 16);
-  q.quadraticCurveTo(side > 0 ? 40 : 56, 66, 14, 16);
+  kind.draw(q, side);
   q.fill();
   const material = new THREE.MeshBasicMaterial({
     map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, fog: false, toneMapped: false,
@@ -27,7 +42,7 @@ function patch(side) {
     blendSrc: THREE.ZeroFactor, blendDst: THREE.OneMinusSrcColorFactor,
     blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, // the window behind her is see-through
   });
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.046, 0.026, COLUMNS, 6), material);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(kind.width, kind.height, COLUMNS, 6), material);
   mesh.renderOrder = 5;
   mesh.frustumCulled = false;
   return mesh;
@@ -58,7 +73,10 @@ function eyeCenter(root, bone) {
   return box.isEmpty() ? null : box.getCenter(new THREE.Vector3());
 }
 
-export function createEyebags(scene) {
+export const createEyebags = (scene) => createPatches(scene, EYEBAGS);
+export const createBlush = (scene) => createPatches(scene, BLUSH);
+
+function createPatches(scene, kind) {
   const group = new THREE.Group();
   group.visible = false;
   scene.add(group);
@@ -102,13 +120,13 @@ export function createEyebags(scene) {
     const ray = new THREE.Raycaster();
     const from = 0.3 * size;
     for (const [k, eye] of at.entries()) {
-      const mesh = patch(k ? 1 : -1);
+      const mesh = patch(kind, k ? 1 : -1);
       const p = mesh.geometry.attributes.position;
       let missed = 0;
       // From the cheek up: a ray into the eye opening goes deep, so a row stays near the one below it
       for (let i = p.count - 1; i >= 0; i--) {
-        const x = eye.x + (p.getX(i) - (k ? 0.003 : -0.003)) * size; // a little toward the nose
-        const y = eye.y + (p.getY(i) - 0.0195) * size;
+        const x = eye.x + (p.getX(i) + (k ? kind.out : -kind.out)) * size;
+        const y = eye.y + (p.getY(i) - kind.down) * size;
         ray.set(group.localToWorld(new THREE.Vector3(x, y, eye.z + from)), dir);
         const hit = ray.intersectObjects(face, false)[0];
         const below = i + COLUMNS + 1 < p.count ? p.getZ(i + COLUMNS + 1) - 0.0008 * size : -Infinity;
@@ -129,7 +147,7 @@ export function createEyebags(scene) {
       group.visible = Boolean(head) && strength > 0.01;
       if (!group.visible) return;
       follow();
-      for (const m of group.children) m.material.color.setScalar(strength * STRENGTH);
+      for (const m of group.children) m.material.color.setScalar(strength * kind.strength);
     },
   };
 }

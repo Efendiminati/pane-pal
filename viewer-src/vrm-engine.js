@@ -5,7 +5,7 @@ import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from '@pixiv/three-vrm-animation';
 import { createAvatarVfx, createSnoreSynth } from './avatar-vfx.js';
 import { createAsciiView } from './ascii-view.js';
-import { createEyebags } from './eyebags.js';
+import { createBlush, createEyebags } from './face-patches.js';
 
 export const GESTURE_PRESETS = ['wave', 'nod', 'shake', 'bow', 'cheer'];
 
@@ -30,6 +30,7 @@ export const DEFAULT_SETTINGS = {
   camera_yaw: 0,
   camera_tilt: 0,
   camera_fov: 28,
+  blush: 35, // on her cheeks, percent
   ascii: false, // drawn with terminal characters
   ascii_detail: 34, // rows of characters
   idle_breathing: true,
@@ -142,6 +143,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
 
   let currentVrm = null;
   const eyebags = createEyebags(scene);
+  const blush = createBlush(scene);
   let currentModelLabel = '';
   const trackedMaterials = new Map();
   const trackedMeshes = new Map();
@@ -576,6 +578,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     vrm.update(0);
     frameAvatar(vrm);
     eyebags.fit(vrm);
+    blush.fit(vrm);
     findTiredShapes(vrm);
 
     const ver = vrm.meta?.metaVersion === '1' ? 'VRM 1.0' : 'VRM 0.x';
@@ -1421,6 +1424,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       tiredFaceW += ((reactionExpr || manualExpr !== 'neutral' ? 0 : tiredW) - tiredFaceW) * Math.min(1, dt * 6);
       moveTiredShapes(tiredFaceW);
       eyebags.update(tiredW);
+      blush.update((settings.blush / 100) * (0.6 + 0.4 * exprWeights.happy)); // deeper when happy or patted
       updateBehaviorsAndVfx(dt);
     }
 
@@ -1557,6 +1561,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       stopAnimation();
       scene.remove(lookTarget);
       eyebags.clear();
+      blush.clear();
       vfx.dispose();
       asciiView.dispose();
       snoreSynth.dispose();
