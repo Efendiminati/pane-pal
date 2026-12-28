@@ -268,10 +268,10 @@ function models() {
   const use = name => api.set('model', name).then(refresh);
   return el('div', {},
     uploader('models', '.vrm', use),
-    listOf(() => [state.models, state.values.model], () => [{ name: '' }, ...state.models].map(m => el('div', { className: 'item' },
-      el('span', { className: 'name', textContent: m.name || 'Bundled avatar' }), el('small', { textContent: m.name ? size(m.bytes) : '' }),
+    listOf(() => [state.models, state.values.model], () => [{ name: '', title: 'Bundled avatar' }, { name: 'v1', title: 'Bundled avatar, first version' }, ...state.models].map(m => el('div', { className: 'item' },
+      el('span', { className: 'name', textContent: m.title || m.name }), el('small', { textContent: m.title ? '' : size(m.bytes) }),
       m.name === state.values.model ? el('button', { textContent: 'In use', disabled: true }) : el('button', { textContent: 'Use', onclick: () => use(m.name) }),
-      ...(m.name ? [remover('models', m.name)] : [])))),
+      ...(m.title ? [] : [remover('models', m.name)])))),
     el('p', { textContent: 'Free models: hub.vroid.com. Check the license of each one.' }));
 }
 function animations() {

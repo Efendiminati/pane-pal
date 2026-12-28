@@ -52,7 +52,7 @@ DEFAULTS = {
     "x": None, "y": None,  # floating position, physical pixels
     "dock_dx": None, "dock_dy": None,  # bottom-right corner relative to Claude's
     # avatar; the names from here to default_expression are the engine's own
-    "model": "",  # "" = the bundled one
+    "model": "",  # "" = the bundled one, "v1" = the bundled one from before 0.13
     "appearance": {},  # {model: {"materials": {name: "#rrggbb"}, "hidden_meshes": [name]}}
     "exposure": 1.0,
     "light_turn": 31, "light_height": 43, "light_strength": 1.45, "light_color": "#ffffff",
@@ -169,7 +169,7 @@ def clean(key, value):
     if key.endswith("_color"):
         return value if isinstance(value, str) and COLOR.fullmatch(value) else None
     if key == "model":
-        return value if value == "" or library_path("models", value) else None
+        return value if value in ("", "v1") or library_path("models", value) else None
     if key == "appearance":
         return clean_looks(value)
     kind = type(DEFAULTS[key]) if DEFAULTS[key] is not None else int

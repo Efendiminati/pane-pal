@@ -78,11 +78,15 @@ In a terminal under 107 columns, or in a reply with a table too wide for the roo
 
 The characters are silent; reading aloud needs the window. The creature needs no Python.
 
-Her frames in `ascii/girl.json` are made from pictures of the 3D avatar by `tools/ascii_girl.py`, so they show the bundled model, not one you added. To see your own model in characters, turn on "Terminal look" on the Look page of the window's settings: it draws the live window that way.
+Her frames in `ascii/girl.json` are made from pictures of the 3D avatar by `tools/ascii_girl.py`, so they show the bundled model (her first version), not one you added. To see your own model in characters, turn on "Terminal look" on the Look page of the window's settings: it draws the live window that way.
 
 ![The window in 3D and with the terminal look](docs/terminal-look.png)
 
 ## Using it
+
+![Her first version and the current one](docs/v2.png)
+
+*Left: her first version. Right: v2, the default since 0.13. The Avatar page switches between them.*
 
 - **Drag** her anywhere, **scroll** over her to resize, **click** her for a headpat (this also stops her reading).
 - **Shift + drag** turns the camera around her, **Ctrl + scroll** moves it closer or further.
@@ -91,7 +95,7 @@ Her frames in `ascii/girl.json` are made from pictures of the 3D avatar by `tool
 | Page | What you can change |
 |---|---|
 | Window | attach to Claude, on top, lock, exact position, width, height, size, opacity, background |
-| Avatar | add your own `.vrm` models and switch between them |
+| Avatar | her current or first version, or add your own `.vrm` models and switch between them |
 | Look | blush, the terminal look and how fine it is, tint each material, show or hide each part, saved per model |
 | Camera | distance, height, sideways, turn, tilt, field of view |
 | Light | ready-made lighting (studio, soft, sunset, moonlight, neon, dramatic), brightness, then color, strength and direction of the main light, the light from behind and the light all around |
@@ -129,6 +133,8 @@ Mods have no DOM or WebGL, so the avatar runs in its own window: `window/main.py
 npx esbuild viewer-src/main.js --bundle --format=iife --minify --outfile=window/viewer.js
 ```
 
+`tools/build_model.py` makes `window/model-v2.vrm` from pixiv's sample model: it repaints the textures at full size, rounds her clothes and adds the choker and the swinging cross. The download and the command are at the top of the file.
+
 ## What it runs, stores and sends
 
 - **Runs:** `pythonw window/main.py`, the avatar window, at session start in the desktop app. In a terminal, only if you pick `/companion window` (the choice is remembered); the characters start no process.
@@ -143,4 +149,4 @@ It has no analytics and never blocks a tool call.
 
 ## Credits
 
-Avatar: a modified VRM sample model, © 2022 pixiv Inc., VRM Public License 1.0. Code: MIT.
+Avatar (both versions): a modified VRM sample model, © 2022 pixiv Inc., VRM Public License 1.0. Code: MIT.
