@@ -79,3 +79,33 @@ for (const [name, saved, asks] of [
     expect(said.say.speech).toBe(asks ? 'The login works again.' : undefined)
   })
 }
+
+const BAND = {
+  plugin: 'pane-pal', surface: 'desktop', component: 'AbovePrompt',
+  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 80, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+} as const
+
+for (const wasHidden of [false, true]) {
+  test(`the desktop button turns her ${wasHidden ? 'on' : 'off'}, and it is remembered`, async ($, on) => {
+    const runs: string[][] = []
+    const kept: Record<string, unknown> = { hidden: wasHidden }
+    on('command.register', () => ({ value: { command: 'companion' } }))
+    on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+    on('process.spawn', async function* (_, e) { runs.push([...e.argv]); return { value: { code: 0, signal: null } } })
+    on('fs.write', () => ({ value: undefined }))
+    on('store.get', (_, e) => ({ value: kept[e.key] }))
+    on('store.set', (_, e) => { kept[e.key] = e.value; return { value: undefined } })
+    on('clock.every', () => ({ value: undefined }))
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    expect(runs.length).toBe(wasHidden ? 0 : 1)
+    const ui = await $.ui.mount(BAND)
+    expect((await ui.find({ type: 'Button' }))?.props.label).toBe(wasHidden ? 'Show pane-pal' : 'Hide pane-pal')
+    await ui.press({ key: 'pane-pal' })
+    expect(kept.hidden).toBe(!wasHidden)
+    expect(runs.at(-1)!.at(-1)).toBe(wasHidden ? '/data/state.json' : 'close')
+    expect((await ui.find({ type: 'Button' }))?.props.label).toBe(wasHidden ? 'Hide pane-pal' : 'Show pane-pal')
+    await ui.unmount()
+  })
+}

@@ -1,6 +1,6 @@
 """pane-pal window: a small frameless window with a see-through background running the avatar.
 
-Usage: pythonw main.py <state.json>
+Usage: pythonw main.py <state.json> [close]
 The Claude Code mod writes <state.json>; the page reads it through state() below.
 Settings live next to it in window.json, uploaded avatars and animations in models/ and animations/.
 One window per machine: a second launch exits at once, unless its files are newer. Then it takes over.
@@ -793,6 +793,16 @@ def claim():
     return None
 
 
+def send_away():
+    """Closes the running window, by asking for its place as a version newer than any."""
+    try:
+        with socket.create_connection(("127.0.0.1", PORT), timeout=2) as running:
+            running.sendall(b"%d\n" % 10**20)
+            running.recv(16)
+    except OSError:
+        Settings().update({"open": False})  # nobody there: it ended without saying so
+
+
 def make_way(guard, settings, close):
     """Closes this window when a newer version asks for its place."""
     while True:
@@ -813,6 +823,8 @@ def make_way(guard, settings, close):
 
 
 def main():
+    if sys.argv[2:] == ["close"]:
+        return send_away()
     guard = claim()
     if not guard:
         return

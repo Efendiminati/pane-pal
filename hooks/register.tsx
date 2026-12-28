@@ -27,6 +27,9 @@ let girlFrames: Girl | null = null
 let tick = 0
 let shown: { requestId: string; columns: number; rows: number; cells: string } | null = null // the picture on screen
 
+let isOpen = false // whether her window is up, for the button in the desktop app
+let settlesAt = 0 // until then the window may still be opening or closing
+
 let statePath = ''
 let mood: Mood = 'idle'
 let moodSince = 0
@@ -59,7 +62,7 @@ function isLong(text: string): boolean {
 /** Whether the window is open and set to have Claude retell replies. Missing settings have their defaults. */
 async function wantsRetelling($: EngineInterface): Promise<boolean> {
   try {
-    const s = JSON.parse(await $.fs.read(statePath.replace(/state\.json$/, 'window.json')))
+    const s = JSON.parse(await $.fs.read(windowSettings()))
     return s.open === true && s.speak !== false && (s.reading ?? 'summary') === 'summary' && (s.reader ?? 'claude') === 'claude'
   } catch {
     return false
@@ -108,14 +111,43 @@ function react($: EngineInterface, name: string, ms: number): void {
   void writeState($)
 }
 
-function launchWindow($: EngineInterface): void {
+function windowSettings(): string {
+  return statePath.replace(/state\.json$/, 'window.json')
+}
+
+function setOpen($: EngineInterface, next: boolean): void {
+  if (next === isOpen) return
+  isOpen = next
+  $.ui.invalidate('ui.render')
+}
+
+/** Follows the window when another session or its own settings page opened or closed it. */
+async function watchWindow($: EngineInterface): Promise<void> {
+  try {
+    const open = JSON.parse(await $.fs.read(windowSettings())).open === true
+    if (open === isOpen) settlesAt = 0
+    else if (Date.now() > settlesAt) setOpen($, open)
+  } catch {
+    // not written yet, or being written right now
+  }
+}
+
+/** Shows or hides her, and keeps it that way for the sessions to come. */
+async function showWindow($: EngineInterface, next: boolean): Promise<void> {
+  await $.store.set('hidden', !next)
+  launchWindow($, next)
+}
+
+function launchWindow($: EngineInterface, open = true): void {
+  settlesAt = Date.now() + 10_000
+  setOpen($, open)
   // A second launch exits at once (the window holds a single-instance lock), so this is safe to repeat.
   void (async () => {
     try {
-      const child = $.process.spawn({ argv: ['pythonw', `${$.plugin.root}/window/main.py`, statePath] })
+      const child = $.process.spawn({ argv: ['pythonw', `${$.plugin.root}/window/main.py`, statePath, ...(open ? [] : ['close'])] })
       for await (const piece of child) if (piece.stream === 'stderr') $.ui.log(piece.text, { to: 'debug' })
     } catch (err) {
-      $.ui.toast(`pane-pal: could not open the window (${String(err)}). Needs Python + pywebview.`)
+      $.ui.toast(`pane-pal: could not ${open ? 'open' : 'close'} the window (${String(err)}). Needs Python + pywebview.`)
     }
   })()
 }
@@ -177,8 +209,9 @@ export const register: Register = on => {
     if (isTerminal) {
       if (pal === 'window') launchWindow($)
       $.clock.every(FRAME_MS, () => animate($))
-    } else launchWindow($)
+    } else if ((await $.store.get('hidden').catch(() => undefined)) !== true) launchWindow($)
     $.clock.every(1000, () => {
+      if (!isTerminal) void watchWindow($)
       if (mood === 'speaking' && Date.now() - moodSince > SPEAK_MS) setMood($, 'idle')
     })
     return started
@@ -199,11 +232,19 @@ export const register: Register = on => {
       const how = next !== 'girl' ? '' : isThrough ? ', the chat runs through her (/companion girl beside keeps it off her)' : ', the chat stays beside her (/companion girl through lets it run through her)'
       return { text: `pane-pal: ${next}${how}. Change it with /companion ${PALS.filter(p => p !== next).join(', ')}.` }
     }
-    launchWindow($)
+    await showWindow($, true)
     return { text: 'pane-pal window opened (it may already have been open). Right-click her for settings.' }
   })
 
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
+    if (e.surface === 'desktop' && !e.props.hasSurvey) {
+      const { Box, Button } = $.ui.resolve(e)
+      return (
+        <Box justifyContent="flex-end">
+          <Button key="pane-pal" plain dimColor label={isOpen ? 'Hide pane-pal' : 'Show pane-pal'} onPress={() => showWindow($, !isOpen)} />
+        </Box>
+      )
+    }
     const isHere = pal === 'creature' || (pal === 'girl' && e.viewport?.isFullscreen !== true)
     const grid = e.surface === 'terminal' && isHere && !e.props.hasSurvey && e.props.maxRows >= 6 ? picture({ columns: e.props.bodyColumns, rows: e.props.maxRows }) : null
     if (!grid || e.surface !== 'terminal' || e.props.bodyColumns < grid.columns) return next(e)
