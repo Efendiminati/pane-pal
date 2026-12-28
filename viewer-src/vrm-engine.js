@@ -19,6 +19,9 @@ const GESTURE_FACES = {
   wave: ['happy', 0.6], bye: ['happy', 0.55], perk: ['surprised', 0.5], shrug: ['sad', 0.4], startle: ['surprised', 0.9], slump: ['sad', 0.85],
 };
 
+// Textures a model brings to swap in, by the name its materials give them, and when to wear them
+const SWAPS = { withoutLipstick: (s) => !s.lipstick_on, firstOutfit: (s) => s.outfit === 'v1' };
+
 export const DEFAULT_SETTINGS = {
   default_model: '',
   background: 'studio',
@@ -44,6 +47,7 @@ export const DEFAULT_SETTINGS = {
   blush: 35, // on her cheeks, percent
   cross_on: true, // the bundled models' pendant
   lipstick_on: true, // a face texture without it comes with the model
+  outfit: 'v2', // 'v1' = the clothes of her first version, also textures in the model
   ascii: false, // drawn with terminal characters
   ascii_detail: 34, // rows of characters
   idle_breathing: true,
@@ -176,7 +180,8 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   const blush = createBlush(scene);
   const props = createProps(scene);
   let currentModelLabel = '';
-  let bareLips = null; // the face texture without lipstick, for models that bring one
+  let spares = new Map(); // the textures to swap in, by their number in the model
+  let painted = new Map(); // material -> the texture it came with
   const trackedMaterials = new Map();
   const trackedMeshes = new Map();
   const baseFrameTarget = new THREE.Vector3(0, 1.35, 0);
@@ -576,24 +581,32 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       entry.mesh.visible = off ? false : entry.origVisible;
     }
 
-    for (const { instances } of bareLips ? trackedMaterials.values() : []) {
+    for (const { instances } of trackedMaterials.values()) {
       for (const { mat } of instances) {
-        if (mat.userData.withoutLipstick === undefined) continue;
-        bareLips.painted ??= mat.map;
-        mat.map = mat.shadeMultiplyTexture = settings.lipstick_on ? bareLips.painted : bareLips.texture;
+        for (const [name, wanted] of Object.entries(SWAPS)) {
+          const spare = spares.get(mat.userData[name]);
+          if (!spare) continue;
+          if (!painted.has(mat)) painted.set(mat, mat.map);
+          mat.map = mat.shadeMultiplyTexture = wanted(settings) ? spare : painted.get(mat);
+        }
       }
     }
   }
 
-  async function findBareLips(gltf) {
-    const at = gltf.parser.json.materials?.find((m) => m.extras?.withoutLipstick !== undefined)?.extras.withoutLipstick;
-    if (at === undefined) return null;
-    const texture = await gltf.parser.getDependency('texture', at);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    return { texture };
+  async function findSpares(gltf) {
+    const found = new Map();
+    for (const { extras } of gltf.parser.json.materials ?? []) {
+      for (const at of Object.keys(SWAPS).map((name) => extras?.[name]).filter(Number.isInteger)) {
+        const texture = await gltf.parser.getDependency('texture', at);
+        if (!texture) continue;
+        texture.colorSpace = THREE.SRGBColorSpace;
+        found.set(at, texture);
+      }
+    }
+    return found;
   }
 
-  function mountGltf(gltf, label, lips) {
+  function mountGltf(gltf, label, found) {
     const vrm = gltf.userData.vrm;
     if (!vrm) throw new Error('File is not a valid VRM');
 
@@ -604,10 +617,10 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     if (currentVrm) {
       scene.remove(currentVrm.scene);
       VRMUtils.deepDispose(currentVrm.scene);
-      bareLips?.texture.dispose();
-      bareLips?.painted?.dispose();
+      for (const texture of [...spares.values(), ...painted.values()]) texture?.dispose();
     }
-    bareLips = lips;
+    spares = found;
+    painted = new Map();
 
     vrm.scene.traverse((obj) => {
       obj.frustumCulled = false;
@@ -644,9 +657,9 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     onStatus?.('loading', `Loading ${label}...`);
     try {
       const gltf = await loader.loadAsync(url);
-      const lips = await findBareLips(gltf);
+      const found = await findSpares(gltf);
       if (disposed) return null;
-      return mountGltf(gltf, label, lips);
+      return mountGltf(gltf, label, found);
     } catch (err) {
       console.error('[hermes-avatar] VRM load error:', err);
       onStatus?.('error', `Load failed: ${err.message}`);
@@ -660,9 +673,9 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       const gltf = await new Promise((resolve, reject) => {
         loader.parse(buffer, '', resolve, reject);
       });
-      const lips = await findBareLips(gltf);
+      const found = await findSpares(gltf);
       if (disposed) return null;
-      return mountGltf(gltf, label, lips);
+      return mountGltf(gltf, label, found);
     } catch (err) {
       console.error('[hermes-avatar] VRM parse error:', err);
       onStatus?.('error', `Load failed: ${err.message}`);
@@ -1692,7 +1705,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       if (patch.idle_sleep_enabled === false && !forcedSleep) wakeUp();
       if (patch.idle_sleep_snore === false) snoreSynth.stop();
       if (patch.default_expression) manualExpr = patch.default_expression;
-      if (['appearance_overrides', 'cross_on', 'lipstick_on'].some((k) => patch[k] !== undefined)) applyAppearanceOverrides();
+      if (['appearance_overrides', 'cross_on', 'lipstick_on', 'outfit'].some((k) => patch[k] !== undefined)) applyAppearanceOverrides();
       if (reframe) applyCameraFraming();
     },
     getAppearanceInfo,
