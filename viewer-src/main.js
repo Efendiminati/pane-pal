@@ -5,7 +5,8 @@ import { createSpeaker } from './speech.js';
 
 const canvas = document.getElementById('c');
 const stage = document.getElementById('stage');
-const BUNDLED = 'built-in'; // the appearance key of the model that ships with pane-pal
+// The models that ship with pane-pal: what the setting calls them, their file and their appearance key
+const BUNDLED = { '': ['./model-v2.vrm', 'built-in v2'], v1: ['./model.vrm', 'built-in'] };
 const api = () => window.pywebview?.api;
 const engine = createVrmEngine({ canvas, container: stage, onInspect: look => api()?.inspected(look) });
 engine.setOrbitEnabled(false); // dragging moves the window and the wheel sizes it
@@ -91,7 +92,7 @@ async function showModel() {
   if (loading || wanted === shownModel) return;
   loading = true;
   try {
-    await engine.loadUrl(wanted ? `${files}/models/${encodeURIComponent(wanted)}` : './model.vrm', wanted || BUNDLED);
+    await engine.loadUrl(...(BUNDLED[wanted] ?? [`${files}/models/${encodeURIComponent(wanted)}`, wanted]));
     if (shownModel !== null && shownModel !== wanted) api().note('');
     shownModel = wanted;
   } catch (err) {
