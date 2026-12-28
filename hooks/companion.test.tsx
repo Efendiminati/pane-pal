@@ -22,7 +22,7 @@ test('the state file follows the session', async ($, on) => {
   expect(writes.at(-1)).toContain('"state":"thinking"')
 })
 
-test('she waves at a new session, nods at a message, listens while Claude waits and shakes her head at a failure', async ($, on) => {
+test('she leaves the wave to the window, nods at a message, listens while Claude waits and shakes her head at a failure', async ($, on) => {
   const writes: string[] = []
   const last = () => JSON.parse(writes.at(-1)!)
   let answer = () => {}
@@ -42,10 +42,10 @@ test('she waves at a new session, nods at a message, listens while Claude waits 
   })
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect(last().gesture.name).toBe('wave')
+  expect(last().gesture).toBe(null)
 
   await $.prompt.submit({ text: 'a peer writes', wait: false, origin: { kind: 'peer' } })
-  expect(last().gesture.name).toBe('wave')
+  expect(last().gesture).toBe(null)
   await $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } })
   expect(last().gesture.name).toBe('nod')
 

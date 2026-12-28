@@ -50,6 +50,7 @@ DEFAULTS = {
     "background": "transparent",
     "background_color": "#1d2230",
     "x": None, "y": None,  # floating position, physical pixels
+    "greeted": "",  # the run of the Claude app she last waved at
     "dock_dx": None, "dock_dy": None,  # bottom-right corner relative to Claude's
     # avatar; the names from here to default_expression are the engine's own
     "model": "",  # "" = the bundled one, "v1" = the bundled one from before 0.13
@@ -145,6 +146,7 @@ user32.SetWindowPos.argtypes = [HWND, HWND] + [ctypes.c_int] * 4 + [wintypes.UIN
 kernel32.OpenProcess.restype = ctypes.c_void_p
 kernel32.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.LPWSTR, ctypes.c_void_p]
 kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+kernel32.GetProcessTimes.argtypes = [ctypes.c_void_p] * 5
 WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, HWND, wintypes.LPARAM)
 
 GWL_EXSTYLE, WS_EX_TOPMOST, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = -20, 0x8, 0x80, 0x40000
@@ -409,6 +411,19 @@ def exe_of(hwnd):
         kernel32.CloseHandle(handle)
 
 
+def run_of(hwnd):
+    """Tells one run of a window's program from the next: its process id and start time."""
+    pid = pid_of(hwnd)
+    handle = kernel32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return ""
+    try:
+        times = [ctypes.c_uint64() for _ in range(4)]  # started, ended, kernel, user
+        return f"{pid}-{times[0].value}" if kernel32.GetProcessTimes(handle, *map(ctypes.byref, times)) else ""
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def find_claude():
     """The Claude desktop app's main window: its largest top-level one."""
     found = []
@@ -442,6 +457,7 @@ class Placer(threading.Thread):
         self.claude = None
         self.was_docked = False
         self.visible = True
+        self.greeting = 0  # when she last waved hello, in ms
 
     def clear_background(self):
         # pywebview turns on the Mica backdrop even for transparent windows (and again on a theme
@@ -512,6 +528,14 @@ class Placer(threading.Thread):
         self.was_docked = self.was_docked or bool(self.claude)
         return self.claude
 
+    def greet(self, claude):
+        """Waves when the Claude app was opened: once per run of it, however many sessions start."""
+        claude = claude or find_claude()  # she may be set to float
+        run = run_of(claude) if claude and is_shown(claude) else ""
+        if run and run != self.settings["greeted"]:
+            self.settings.update({"greeted": run})
+            self.greeting = int(time.time() * 1000)
+
     def on_screen(self, x, y, w, h):
         """Whether her middle is on a monitor, so she can always be grabbed again."""
         x, y = x + w // 2, y + h // 2
@@ -563,6 +587,8 @@ class Placer(threading.Thread):
         if self.was_docked and not claude:
             self.close()  # Claude was closed; the next session opens her again
             return False
+        if slow:
+            self.greet(claude)
         shown = not claude or is_shown(claude)
         if shown != self.visible:
             self.visible = shown
@@ -616,6 +642,8 @@ class Api:
                 state = json.load(f)
         except (OSError, ValueError):
             state = {}
+        if self._placer.greeting > ((state.get("gesture") or {}).get("ts") or 0):
+            state["gesture"] = {"name": "wave", "ts": self._placer.greeting}
         return json.dumps({**state, "settings": self._settings.values, "files": self._files,
                            "action": self._action, "panel": bool(self._panel)})
 

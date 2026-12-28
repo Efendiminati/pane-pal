@@ -245,7 +245,8 @@ export const register: Register = on => {
     statePath = `${env.CLAUDE_PLUGIN_DATA}/state.json`
     mood = 'idle'
     moodSince = Date.now()
-    gesture = { name: 'wave', ts: moodSince }
+    // The desktop app starts one of these per session, so there the window itself waves, once per run of the app.
+    if (isTerminal && pal === 'window') gesture = { name: 'wave', ts: moodSince }
     await writeState($)
     if (isTerminal) {
       if (pal === 'window') launchWindow($)

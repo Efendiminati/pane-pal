@@ -10,7 +10,7 @@ A little 3D anime companion for [Claude Code](https://code.claude.com). She sits
 
 | Claude is… | She… |
 |---|---|
-| starting a session | waves |
+| opened | waves, once; further sessions get no wave |
 | getting your message | nods |
 | woken by a finished background task | perks up and looks over |
 | starting a turn | thinks, hand on chin, "…" dots |
