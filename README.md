@@ -2,7 +2,7 @@
 
 A little 3D anime companion for [Claude Code](https://code.claude.com). She sits on the Claude window with a see-through background, acts out what Claude is doing and reads its replies aloud. In a terminal you get Claude's little creature, or her drawn with text characters.
 
-![Her in the desktop app: waiting, reading, typing, reacting to a failed command and giving a thumbs up](docs/desktop.gif)
+![Her in the desktop app: waiting, reading a book, typing, shaking her head at a failed command, cheering and giving a thumbs up](docs/desktop.gif)
 
 ```
 /plugin install pane-pal --marketplace Efendiminati/pane-pal
