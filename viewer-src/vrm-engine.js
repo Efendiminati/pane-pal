@@ -30,6 +30,7 @@ export const DEFAULT_SETTINGS = {
   camera_yaw: 0,
   camera_tilt: 0,
   camera_fov: 28,
+  blush_on: true,
   blush: 35, // on her cheeks, percent
   ascii: false, // drawn with terminal characters
   ascii_detail: 34, // rows of characters
@@ -1424,7 +1425,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       tiredFaceW += ((reactionExpr || manualExpr !== 'neutral' ? 0 : tiredW) - tiredFaceW) * Math.min(1, dt * 6);
       moveTiredShapes(tiredFaceW);
       eyebags.update(tiredW);
-      blush.update((settings.blush / 100) * (0.6 + 0.4 * exprWeights.happy)); // deeper when happy or patted
+      blush.update(settings.blush_on * (settings.blush / 100) * (0.6 + 0.4 * exprWeights.happy)); // deeper when happy or patted
       updateBehaviorsAndVfx(dt);
     }
 
