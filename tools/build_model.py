@@ -418,27 +418,27 @@ def paint_skin(src, name, size):
 
 
 def paint_body(src, part, tips):
+    """Her skin with black nails, bare-legged and in thigh-high socks."""
     px = paint_skin(src, "Body_00", 2048)
     at, normal = part.on_texture(2048, 2048)
     x, y = abs(at[..., 0]), at[..., 1]
-    legs = (x < 0.2) & (y < 0.75)
-    top = 0.632
-    # Thigh-high socks: a thick cuff with two stripes, slightly sheer where the light hits the front
-    knit = ramp(between(normal[..., 2], -0.2, 1) * 0.6, [(0, "#121016"), (1, "#2b2635")])
-    sock = legs * (1 - between(y, top - 0.0012, top + 0.0012))
-    px = px + (knit - px) * sock[..., None]
-    for low, high, color in ((0.590, 0.598, "#cfc6dc"), (0.604, 0.612, "#cfc6dc"), (top - 0.004, top, "#332c41")):
-        px = lay(px, color, legs * band(y, low, high, 0.0006))
-    # The sock presses into her leg a little
-    px = lay(px, "#b98a9b", legs * band(y, top, top + 0.004, 0.0018) * 0.45)
-    # Black nails
     for tip, along, up in tips:
         up = up - (up @ along) * along
         up /= np.linalg.norm(up)
         reach, high, side = ((at - tip) @ way for way in (along, up, np.cross(along, up)))
         nail = (abs(reach + 0.0048) / 0.0056) ** 2.6 + (abs(side) / 0.0046) ** 2.6
         px = lay(px, "#1a1520", (1 - between(nail, 0.88, 1.08)) * (high > 0) * (high < 0.012))
-    return px
+    bare = px
+    legs = (x < 0.2) & (y < 0.75)
+    top = 0.632
+    # A thick cuff with two stripes, slightly sheer where the light hits the front
+    knit = ramp(between(normal[..., 2], -0.2, 1) * 0.6, [(0, "#121016"), (1, "#2b2635")])
+    sock = legs * (1 - between(y, top - 0.0012, top + 0.0012))
+    px = px + (knit - px) * sock[..., None]
+    for low, high, color in ((0.590, 0.598, "#cfc6dc"), (0.604, 0.612, "#cfc6dc"), (top - 0.004, top, "#332c41")):
+        px = lay(px, color, legs * band(y, low, high, 0.0006))
+    # The sock presses into her leg a little
+    return bare, lay(px, "#b98a9b", legs * band(y, top, top + 0.004, 0.0018) * 0.45)
 
 
 def paint_face(src, part, iris):
@@ -504,6 +504,13 @@ def paint_bottoms(src):
 def paint_shoes(src):
     value = light(pixels(src.image("Shoes_01"), (512, 512)))
     return ramp(value, [(0, "#0b090e"), (0.2, "#1a1621"), (0.6, "#5d556d"), (1, "#cbc3d8")])
+
+
+def paint_first_clothes(src):
+    """What she wore in her first version: all black, no trim."""
+    folds = lambda name, size, low, high: ramp(stretch(light(pixels(src.image(name), size)), 5, 99), [(0, low), (1, high)])
+    return {"Tops_01_CLOTH": folds("Tops_01", (512, 1024), "#1a191e", "#2b2931"), "Bottoms_01_CLOTH": folds("Bottoms_01", (512, 512), "#060507", "#131116"),
+            "Shoes_01_CLOTH": folds("Shoes_01", (512, 512), "#050406", "#1b181f")}
 
 
 def paint_iris(src):
@@ -643,8 +650,9 @@ def main(source, target, thumbnail=None):
             parts[name].smooth()
     top_px = paint_top(src, tops)
     chain, gem, low_end = pendant(ring_low, body, tops)
+    bare_legs, body_px = paint_body(src, body, tips)
     pictures = {
-        "Body_00": paint_body(src, body, tips), "Body_00_nml": src.image("Body_00_nml").resize((1024, 1024), Image.LANCZOS),
+        "Body_00": body_px, "Body_00_nml": src.image("Body_00_nml").resize((1024, 1024), Image.LANCZOS),
         "Bottoms_01": paint_bottoms(src), "Shoes_01": paint_shoes(src), "Tops_01": top_px,
         "HairBack_00": paint_hair(src, "HairBack_00", (1024, 1024)), "HairBack_00_nml": src.image("HairBack_00_nml"),
         "FaceMouth_00": srgb(linear(pixels(src.image("FaceMouth_00"))) * [0.75, 0.36, 0.45]), "EyeIris_00": paint_iris(src), "Face_00": face_px,
@@ -654,7 +662,12 @@ def main(source, target, thumbnail=None):
     }
     for image in j["images"][:-1]:  # the last one is the thumbnail
         out.picture(image["name"], pictures[image["name"]], 88 if image["name"].endswith("nml") else 91)
-    bare = out.picture("Face_00_bare", bare_px, 91)
+    # Textures the window can swap in: which switch, which material
+    spare = [("withoutLipstick", "Face_00_SKIN", bare_px), ("firstOutfit", "Body_00_SKIN", bare_legs)]
+    spare += [("firstOutfit", name, px) for name, px in paint_first_clothes(src).items()]
+    swaps = {}
+    for switch, name, px in spare:
+        swaps[name] = {switch: out.picture(f"{name}_{switch}", px)}  # texture numbers are the same as picture numbers
     if thumbnail:
         out.picture("Thumbnail", Image.open(thumbnail).convert("RGB"))
 
@@ -665,8 +678,8 @@ def main(source, target, thumbnail=None):
         mtoon, kind = m["extensions"]["VRMC_materials_mtoon"], m["name"][:4]
         if m["name"].startswith(("Body", "Face_00", "Hair", "Tops", "Bott", "Shoe")):
             mtoon["shadeColorFactor"] = linear(rgb(shade[kind])).tolist()
-        if m["name"] == "Face_00_SKIN":
-            m["extras"] = {"withoutLipstick": len(j["images"]) - 1}  # the texture the window swaps in, added below
+        if m["name"] in swaps:
+            m["extras"] = swaps[m["name"]]
         if kind in rim:
             mtoon |= {"parametricRimColorFactor": linear(rgb(rim[kind][0])).tolist(), "parametricRimFresnelPowerFactor": 4, "parametricRimLiftFactor": rim[kind][1]}
         if m["name"] == "Hair_00_HAIR":
@@ -721,7 +734,9 @@ def main(source, target, thumbnail=None):
     vrm["meta"].pop("thumbnailImage", None)
     if thumbnail:
         vrm["meta"]["thumbnailImage"] = len(out.images) - 1
-    j["textures"] = [{"sampler": 0, "source": t["source"]} for t in j["textures"][:len(j["images"]) - 1]] + [{"sampler": 0, "source": bare}]
+    j["textures"] = [{"sampler": 0, "source": t["source"]} for t in j["textures"][:len(j["images"]) - 1]]
+    j["textures"] += [{"sampler": 0, "source": at} for swap in swaps.values() for at in swap.values()]
+    assert [t["source"] for t in j["textures"]] == list(range(len(j["textures"])))
     j["samplers"] = [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}]
     j["images"], j["accessors"], j["bufferViews"] = out.images, out.accessors, out.views
     j["buffers"] = [{"byteLength": len(out.data)}]

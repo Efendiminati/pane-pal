@@ -59,7 +59,7 @@ DEFAULTS = {
     "rim_turn": -138, "rim_strength": 0.65, "rim_color": "#8fb3ff",  # from behind her
     "fill_strength": 1.15, "fill_color": "#eef4ff",  # from all around
     "blush_on": True, "blush": 35,  # on her cheeks, percent; deeper when she is happy
-    "cross_on": True, "lipstick_on": True,  # parts of the bundled avatars
+    "cross_on": True, "lipstick_on": True, "outfit": "v2",  # parts and clothes of the bundled avatars
     "ascii": False, "ascii_detail": 34,  # drawn out of characters, this many lines tall
     "camera_distance": 1.9, "camera_y_offset": -0.1, "camera_x_offset": 0.0,
     "camera_yaw": 0, "camera_tilt": 0, "camera_fov": 28,
@@ -115,6 +115,7 @@ EDGE_VOICES = (
 )
 LOCAL_VOICES = tuple(f"{kind}{n}" for kind in "FM" for n in range(1, 6))
 CHOICES = {
+    "outfit": ("v2", "v1"),
     "background": ("transparent", "dark", "light", "custom"),
     "default_expression": EMOTIONS,
     "reading": ("summary", "first", "full"),
