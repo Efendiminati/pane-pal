@@ -80,10 +80,7 @@ for (const [name, saved, asks] of [
   })
 }
 
-const BAND = {
-  plugin: 'pane-pal', surface: 'desktop', component: 'AbovePrompt',
-  props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 80, scroll: { offset: 0, bodyRows: 10 }, view: {} },
-} as const
+const FOOTER = { plugin: 'pane-pal', surface: 'desktop', component: 'SessionMode', props: { modes: [] } } as const
 
 for (const wasHidden of [false, true]) {
   test(`the desktop button turns her ${wasHidden ? 'on' : 'off'}, and it is remembered`, async ($, on) => {
@@ -100,12 +97,13 @@ for (const wasHidden of [false, true]) {
 
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     expect(runs.length).toBe(wasHidden ? 0 : 1)
-    const ui = await $.ui.mount(BAND)
-    expect((await ui.find({ type: 'Button' }))?.props.label).toBe(wasHidden ? 'Show pane-pal' : 'Hide pane-pal')
+    const ui = await $.ui.mount(FOOTER)
+    expect((await ui.find({ type: 'Button' }))?.props.label).toBe('panepal')
+    expect((await ui.find({ type: 'Button' }))?.props.dimColor).toBe(wasHidden)
     await ui.press({ key: 'pane-pal' })
     expect(kept.hidden).toBe(!wasHidden)
     expect(runs.at(-1)!.at(-1)).toBe(wasHidden ? '/data/state.json' : 'close')
-    expect((await ui.find({ type: 'Button' }))?.props.label).toBe(wasHidden ? 'Hide pane-pal' : 'Show pane-pal')
+    expect((await ui.find({ type: 'Button' }))?.props.dimColor).toBe(!wasHidden)
     await ui.unmount()
   })
 }

@@ -236,15 +236,20 @@ export const register: Register = on => {
     return { text: 'pane-pal window opened (it may already have been open). Right-click her for settings.' }
   })
 
+  // In the desktop app, the footer under the message box: bright while she is there, dim while she is hidden.
+  on('ui.render', { component: 'SessionMode' }, async ($, e, next) => {
+    const labels = await next(e)
+    if (e.surface !== 'desktop') return labels
+    const { Box, Button } = $.ui.resolve(e)
+    return (
+      <Box gap={1}>
+        {labels}
+        <Button key="pane-pal" plain dimColor={!isOpen} label="panepal" onPress={() => showWindow($, !isOpen)} />
+      </Box>
+    )
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
-    if (e.surface === 'desktop' && !e.props.hasSurvey) {
-      const { Box, Button } = $.ui.resolve(e)
-      return (
-        <Box justifyContent="flex-end">
-          <Button key="pane-pal" plain dimColor label={isOpen ? 'Hide pane-pal' : 'Show pane-pal'} onPress={() => showWindow($, !isOpen)} />
-        </Box>
-      )
-    }
     const isHere = pal === 'creature' || (pal === 'girl' && e.viewport?.isFullscreen !== true)
     const grid = e.surface === 'terminal' && isHere && !e.props.hasSurvey && e.props.maxRows >= 6 ? picture({ columns: e.props.bodyColumns, rows: e.props.maxRows }) : null
     if (!grid || e.surface !== 'terminal' || e.props.bodyColumns < grid.columns) return next(e)
