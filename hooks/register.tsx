@@ -8,9 +8,10 @@ import { girl, type Girl } from './girl'
 // pane-pal: launches a small always-on-top window (window/main.py, pywebview + WebView2) that runs
 // a live three.js VRM avatar, and tells it what Claude is doing, and what it answered, through a
 // state file it polls. In a terminal it can draw her, or Claude's creature, out of characters instead.
-type Mood = 'idle' | 'thinking' | 'working' | 'speaking'
+type Mood = 'idle' | 'thinking' | 'working' | 'speaking' | 'listening'
 const SPEAK_MS = 3500
 const READING = new Set(['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'ToolSearch', 'Skill', 'LS'])
+const PERSON = new Set(['composer', 'bridge', 'sdk', 'unclassified']) // where a prompt the person sent can come from
 
 const PROMPT_ROWS = 5 // the prompt with its rules and footer, which she stands on
 const PALS = ['creature', 'girl', 'window', 'off'] as const
@@ -35,6 +36,7 @@ let mood: Mood = 'idle'
 let moodSince = 0
 let activeTools = 0
 let reaction: { name: string; ms: number; ts: number } | null = null
+let gesture: { name: 'wave' | 'nod' | 'shake'; ts: number } | null = null // the last one asked of her; the window picks bow and cheer from the reply
 type Spoken = { speech?: string; emotion?: string }
 let say: ({ text: string; ts: number } & Spoken) | null = null // the last reply, for the window to read aloud
 let writing = new AbortController() // the spoken version being written; a new turn drops it
@@ -96,7 +98,7 @@ async function handOver($: EngineInterface, text: string): Promise<void> {
 
 async function writeState($: EngineInterface): Promise<void> {
   if (statePath === '') return
-  await $.fs.write(statePath, JSON.stringify({ state: mood, ts: Date.now(), reaction, say, hush }))
+  await $.fs.write(statePath, JSON.stringify({ state: mood, ts: Date.now(), reaction, gesture, say, hush }))
 }
 
 function setMood($: EngineInterface, next: Mood): void {
@@ -156,6 +158,7 @@ function poseNow(): Pose {
   const now = Date.now()
   if (reaction && now - reaction.ts < reaction.ms && (reaction.name === 'sad' || reaction.name === 'happy')) return reaction.name
   if (mood === 'speaking' && (say?.emotion === 'happy' || say?.emotion === 'sad')) return say.emotion
+  if (mood === 'listening') return 'idle' // not drawn in characters
   return mood === 'idle' && now - moodSince > SLEEP_AFTER_MS ? 'sleep' : mood
 }
 
@@ -205,6 +208,7 @@ export const register: Register = on => {
     statePath = `${env.CLAUDE_PLUGIN_DATA}/state.json`
     mood = 'idle'
     moodSince = Date.now()
+    gesture = { name: 'wave', ts: moodSince }
     await writeState($)
     if (isTerminal) {
       if (pal === 'window') launchWindow($)
@@ -295,13 +299,31 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('prompt.submit', ($, e, next) => {
+    if (e.isMeta !== true && PERSON.has(e.origin.kind)) {
+      gesture = { name: 'nod', ts: Date.now() }
+      void writeState($)
+    }
+    return next(e)
+  })
+
+  // An approval, a question, a dialog: Claude has stopped until the person answers.
+  on('session.state', ($, e, next) => {
+    if (e.status === 'waiting') setMood($, 'listening')
+    else if (mood === 'listening') setMood($, e.status === 'idle' ? 'idle' : activeTools > 0 ? 'working' : 'thinking')
+    return next(e)
+  })
+
   on('tool.call', async ($, e, next) => {
     if (e.agentId !== undefined) return next(e)
     activeTools++
-    setMood($, READING.has(e.tool) ? 'thinking' : 'working')
+    if (mood !== 'listening') setMood($, READING.has(e.tool) ? 'thinking' : 'working')
     try {
       const ran = await next(e)
-      if (ran.deny === undefined && ran.isError === true) react($, 'sad', 2500)
+      if (ran.deny === undefined && ran.isError === true) {
+        gesture = { name: 'shake', ts: Date.now() }
+        react($, 'sad', 2500)
+      }
       return ran
     } finally {
       activeTools = Math.max(0, activeTools - 1)
