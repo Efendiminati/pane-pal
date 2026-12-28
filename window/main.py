@@ -115,7 +115,7 @@ EDGE_VOICES = (
 )
 LOCAL_VOICES = tuple(f"{kind}{n}" for kind in "FM" for n in range(1, 6))
 CHOICES = {
-    "outfit": ("v2", "v1"),
+    "outfit": ("v2", "v1", "christmas"),
     "background": ("transparent", "dark", "light", "custom"),
     "default_expression": EMOTIONS,
     "reading": ("summary", "first", "full"),

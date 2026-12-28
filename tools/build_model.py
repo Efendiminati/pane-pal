@@ -410,6 +410,110 @@ def pendant(top, body, tops):
     return join(*links, lean(bail), lean(cross)), lean(gem), tilt @ (cross_at - [0, 0.0195, 0] - end_at) + end_at
 
 
+# --- her Christmas outfit --------------------------------------------------------------------------------
+# From the Christmas episode of the user's YouTube channel (MoneyPrinterTurbo, vrm_avatar/src/xmas.js), in finer shapes.
+
+def fluff(p, middle, amount, seed=0.0):
+    """Pushes points in and out, so a smooth shape looks like fur."""
+    a, b, c = (p / amount * 0.42 + seed).T
+    bump = np.sin(a * 1.9 + np.sin(b * 1.3)) * np.sin(b * 2.1 + np.sin(c * 1.7)) * np.sin(c * 1.8 + np.sin(a * 1.1))
+    away = p - middle
+    return p + away / np.maximum(np.linalg.norm(away, axis=1, keepdims=True), 1e-9) * (bump * amount * 0.55)[:, None]
+
+
+def fur_ring(center, axis_a, axis_b, big, thin, around, tube):
+    p, n, t = torus(center, axis_a, axis_b, big, thin, around, tube)
+    axis_a, axis_b = np.asarray(axis_a, float), np.asarray(axis_b, float)
+    flat = (p - center) @ np.stack([axis_a, axis_b], 1)
+    core = center + (flat / np.linalg.norm(flat, axis=1, keepdims=True) * big) @ np.stack([axis_a, axis_b])
+    return with_normals(fluff(p, core, thin * 0.42), t)
+
+
+def ball(center, radius, squash=(1, 1, 1), rows=14, around=22):
+    b = np.linspace(-np.pi / 2, np.pi / 2, rows)[:, None]
+    s = np.linspace(0, 2 * np.pi, around, endpoint=False)[None]
+    unit = np.stack([np.cos(b) * np.cos(s), np.sin(b) * np.ones_like(s), np.cos(b) * np.sin(s)], -1)
+    return outward(*lathe(center + unit * radius * np.array(squash)), center)
+
+
+def turned(x, z):
+    cx, sx, cz, sz = np.cos(x), np.sin(x), np.cos(z), np.sin(z)
+    return np.array([[1, 0, 0], [0, cx, -sx], [0, sx, cx]]) @ np.array([[cz, -sz, 0], [sz, cz, 0], [0, 0, 1]])
+
+
+def santa_hat(head):
+    """The cloth with how much each corner follows the hat's three bones, its fur, and where those bones are."""
+    r = 0.122
+    place = lambda p: np.asarray(p, float) * r @ turned(-0.12, -0.06).T + head + [0, 0.142, -0.014]
+    # Up from the brim, then over to her left: x, y and how wide, in head sizes
+    marks = np.array([(0, 0, 1.02), (0, 0.3, 0.93), (0.0, 0.6, 0.82), (0.05, 0.9, 0.69), (0.19, 1.18, 0.55), (0.42, 1.38, 0.41),
+                      (0.70, 1.42, 0.29), (0.97, 1.32, 0.19), (1.20, 1.16, 0.10)])
+    rows, around = 44, 34
+    at = np.linspace(0, len(marks) - 1, rows)
+    path = np.stack([gaussian_filter(np.interp(np.linspace(0, len(marks) - 1, 400), np.arange(len(marks)), marks[:, k]), 16, mode="nearest") for k in range(3)], 1)
+    x, y, wide = (np.interp(at, np.linspace(0, len(marks) - 1, 400), path[:, k]) for k in range(3))
+    way = np.stack([np.gradient(x), np.gradient(y)], 1)
+    way /= np.linalg.norm(way, axis=1, keepdims=True)
+    s = np.linspace(0, 2 * np.pi, around, endpoint=False)
+    # Soft folds where it bends
+    crease = 1 + 0.035 * np.sin(at * 5.2)[:, None] * between(at, 2, 4)[:, None] * (0.6 + 0.4 * np.cos(s))[None]
+    across = np.stack([way[:, 1], -way[:, 0]], 1)
+    w = wide[:, None] * crease
+    rings = np.stack([x[:, None] + across[:, :1] * np.cos(s) * w, y[:, None] + across[:, 1:] * np.cos(s) * w, np.sin(s) * w], -1)
+    p, n, t = lathe(place(rings))
+    if ((p.reshape(rows, around, 3) - p.reshape(rows, around, 3).mean(1, keepdims=True)).reshape(-1, 3) * n).sum() < 0:
+        n, t = -n, t[:, ::-1]
+    along = np.repeat(at, around)
+    tip = between(along, 4.2, 6.0)
+    middle = between(along, 2.2, 3.8) * (1 - tip)
+    follow = np.stack([1 - tip - middle, middle, tip, 0 * tip], 1)
+    ax, _, az = np.eye(3) @ turned(-0.12, -0.06).T
+    brim = fur_ring(place([0, 0.02, 0]), ax, az, r * 1.03, r * 0.2, 110, 14)
+    pom_at = place([1.25, 1.10, 0])
+    pom, _, faces = ball(pom_at, r * 0.29, rows=20, around=30)
+    pom = with_normals(fluff(pom, pom_at, r * 0.09), faces)
+    bones = [place([0, 0, 0]), place([0.05, 0.9, 0]), place([0.42, 1.38, 0]), pom_at]
+    return (p, n, t), follow, brim, pom, bones
+
+
+def bell_and_bow(top):
+    at = top + [0, -0.0125, 0.004]
+    metal = [ball(at, 0.0145), torus(at, [1, 0, 0], [0, 0, 1], 0.0146, 0.0014, 36, 8), torus(at + [0, 0.0155, 0], [1, 0, 0], [0, 1, 0], 0.003, 0.0009, 16, 8)]
+    slit = [ball(at + [0, -0.0075, 0.0118], 0.0026, (0.55, 2.1, 0.6)), ball(at + [0, -0.0035, 0.0137], 0.0021)]
+    knot = at + [0, 0.0135, 0.004]
+    cloth = [ball(knot, 0.0042, (1, 1.1, 0.9))]
+    s = np.linspace(0, 2 * np.pi, 28, endpoint=False)
+    for side in (-1, 1):
+        # Narrow at the knot, widest near the end, bent back around her neck
+        loop = []
+        for u in np.linspace(0, 1, 18):
+            close = np.sqrt(max(0, 1 - max(0, (u - 0.8) / 0.2) ** 2))
+            high, deep = (0.0022 + 0.0078 * u ** 1.1) * close, (0.0018 + 0.0022 * np.sin(np.pi * u)) * close
+            loop.append(np.stack([np.full(28, side * u * 0.027), high * np.cos(s) + 0.0015 * u, deep * np.sin(s) - 0.007 * u * u], 1))
+        cloth.append(outward(*lathe(knot + np.stack(loop)), knot + [side * 0.014, 0, -0.002]))
+    return join(*metal), join(*slit), join(*cloth)
+
+
+def sleeves(body, joints, nodes, bones):
+    """Long sleeves grown from her own arms."""
+    follows = set()
+
+    def walk(i, stop):
+        if i in stop:
+            return
+        follows.add(joints.index(i) if i in joints else -1)
+        for c in nodes[i].get("children", []):
+            walk(c, stop)
+    for side in ("left", "right"):
+        walk(bones[f"{side}UpperArm"]["node"], {bones[f"{side}Hand"]["node"]})
+    main = body.j[np.arange(len(body.p)), body.w.argmax(1)]
+    part = Part.__new__(Part)
+    part.p, part.n, part.uv, part.j, part.w, part.targets = body.p + body.n * 0.007, body.n, body.uv, body.j, body.w, []
+    part.t = body.t[np.isin(main, list(follows))[body.t].all(1)]
+    part.drop_unused()
+    return part
+
+
 # --- paint -------------------------------------------------------------------------------------------
 
 def paint_skin(src, name, size):
@@ -418,7 +522,7 @@ def paint_skin(src, name, size):
 
 
 def paint_body(src, part, tips):
-    """Her skin with black nails, bare-legged and in thigh-high socks."""
+    """Her skin with black nails: bare-legged, in striped tights and in thigh-high socks."""
     px = paint_skin(src, "Body_00", 2048)
     at, normal = part.on_texture(2048, 2048)
     x, y = abs(at[..., 0]), at[..., 1]
@@ -431,6 +535,9 @@ def paint_body(src, part, tips):
     bare = px
     legs = (x < 0.2) & (y < 0.75)
     top = 0.632
+    stripe = 0.5 + 0.5 * np.tanh(np.sin(y / 0.045 * np.pi) * 14)
+    ribs = 0.93 + 0.07 * normal[..., 2:]
+    tights = bare + ((rgb("#fff4ec") + (rgb("#d2192e") - rgb("#fff4ec")) * stripe[..., None]) * ribs - bare) * legs[..., None]
     # A thick cuff with two stripes, slightly sheer where the light hits the front
     knit = ramp(between(normal[..., 2], -0.2, 1) * 0.6, [(0, "#121016"), (1, "#2b2635")])
     sock = legs * (1 - between(y, top - 0.0012, top + 0.0012))
@@ -438,7 +545,7 @@ def paint_body(src, part, tips):
     for low, high, color in ((0.590, 0.598, "#cfc6dc"), (0.604, 0.612, "#cfc6dc"), (top - 0.004, top, "#332c41")):
         px = lay(px, color, legs * band(y, low, high, 0.0006))
     # The sock presses into her leg a little
-    return bare, lay(px, "#b98a9b", legs * band(y, top, top + 0.004, 0.0018) * 0.45)
+    return bare, tights, lay(px, "#b98a9b", legs * band(y, top, top + 0.004, 0.0018) * 0.45)
 
 
 def paint_face(src, part, iris):
@@ -477,16 +584,20 @@ def paint_hair(src, name, size):
     return ramp(np.clip(stretch(value, 1, 99) * 0.62 + 0.1 + fine / max(fine.std(), 1e-6) * 0.07, 0, 1), HAIR)
 
 
-def paint_top(src, part):
+def paint_top(src, part, christmas=False):
     size = (1024, 2048)
     folds = stretch(light(pixels(src.image("Tops_01"), size)), 2, 98)
     px = ramp(0.25 + 0.75 * folds, [(0, "#0d0b11"), (0.6, "#1e1a27"), (1, "#2c2739")])
+    if christmas:
+        px = ramp(0.15 + 0.85 * folds, [(0, "#8d0f20"), (0.6, "#c4182d"), (1, "#df2b3e")])
     at, _ = part.on_texture(*size)
     for loop in part.rims():
         d = cKDTree(loop).query(at)[0]
         x, y = abs(loop[:, 0]).mean(), loop[:, 1].mean()
         if y > 1.25 and x < 0.1:
-            lines = [(0.0, 0.007, "#100d15"), (0.0085, 0.0105, CRIMSON)]
+            lines = [(0.0, 0.007, "#100d15"), (0.0085, 0.0105, CRIMSON)] if not christmas else [(-1, 0.008, "#a81426")]
+        elif christmas:
+            lines = [(-1, 0.019, "#fff4ec"), (0.017, 0.019, "#d9c3c6")]
         else:
             lines = [(0.010, 0.0135, CRIMSON), (0.0165, 0.018, "#8f86a3")]
         for low, high, color in lines:
@@ -511,6 +622,10 @@ def paint_first_clothes(src):
     folds = lambda name, size, low, high: ramp(stretch(light(pixels(src.image(name), size)), 5, 99), [(0, low), (1, high)])
     return {"Tops_01_CLOTH": folds("Tops_01", (512, 1024), "#1a191e", "#2b2931"), "Bottoms_01_CLOTH": folds("Bottoms_01", (512, 512), "#060507", "#131116"),
             "Shoes_01_CLOTH": folds("Shoes_01", (512, 512), "#050406", "#1b181f")}
+
+
+def paint_christmas_shoes(src):
+    return ramp(light(pixels(src.image("Shoes_01"), (512, 512))), [(0, "#0d0507"), (0.2, "#260a10"), (0.6, "#8a2230"), (1, "#f0e4e2")])
 
 
 def paint_iris(src):
@@ -583,9 +698,8 @@ class Out:
 
 
 def world(nodes):
-    parent = {c: i for i, n in enumerate(nodes) for c in n.get("children", [])}
-
     def at(i):
+        parent = {c: k for k, n in enumerate(nodes) for c in n.get("children", [])}  # nodes are added along the way
         x, y, z, w = nodes[i].get("rotation", [0, 0, 0, 1])
         m = np.eye(4)
         m[:3, :3] = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
@@ -650,7 +764,7 @@ def main(source, target, thumbnail=None):
             parts[name].smooth()
     top_px = paint_top(src, tops)
     chain, gem, low_end = pendant(ring_low, body, tops)
-    bare_legs, body_px = paint_body(src, body, tips)
+    bare_legs, tights, body_px = paint_body(src, body, tips)
     pictures = {
         "Body_00": body_px, "Body_00_nml": src.image("Body_00_nml").resize((1024, 1024), Image.LANCZOS),
         "Bottoms_01": paint_bottoms(src), "Shoes_01": paint_shoes(src), "Tops_01": top_px,
@@ -665,9 +779,13 @@ def main(source, target, thumbnail=None):
     # Textures the window can swap in: which switch, which material
     spare = [("withoutLipstick", "Face_00_SKIN", bare_px), ("firstOutfit", "Body_00_SKIN", bare_legs)]
     spare += [("firstOutfit", name, px) for name, px in paint_first_clothes(src).items()]
-    swaps = {}
+    spare += [("christmas", "Body_00_SKIN", tights), ("christmas", "Tops_01_CLOTH", paint_top(src, tops, christmas=True)),
+              ("christmas", "Shoes_01_CLOTH", paint_christmas_shoes(src))]
+    swaps, extra = {}, []
     for switch, name, px in spare:
-        swaps[name] = {switch: out.picture(f"{name}_{switch}", px)}  # texture numbers are the same as picture numbers
+        extra.append(out.picture(f"{name}_{switch}", px))
+        swaps.setdefault(name, {})[switch] = extra[-1]  # texture numbers are the same as picture numbers
+    swaps["Bottoms_01_CLOTH"]["christmas"] = swaps["Bottoms_01_CLOTH"]["firstOutfit"]
     if thumbnail:
         out.picture("Thumbnail", Image.open(thumbnail).convert("RGB"))
 
@@ -686,7 +804,9 @@ def main(source, target, thumbnail=None):
             m["emissiveFactor"] = linear(rgb("#8d74c9")).tolist()  # the shine across her hair
     first = len(j["materials"])
     j["materials"] += [toon("Choker_00_ACC", "#17131d", "#08060b", "#5a4a80"), toon("Silver_00_ACC", "#dcd8e6", "#77708c", "#ffffff", outline=0.0004),
-                       toon("Gem_00_ACC", "#c4183a", "#4d0618", "#ff9fb0", outline=0)]
+                       toon("Gem_00_ACC", "#c4183a", "#4d0618", "#ff9fb0", outline=0),
+                       toon("Christmas_Red_CLOTH", "#cc1b2f", "#7c0f20", "#5a1626", outline=0.0008), toon("Christmas_Fur_CLOTH", "#fffaf4", "#cdbcc9", "#ffffff", outline=0.0005),
+                       toon("Christmas_Gold_ACC", "#ffc531", "#a8620c", "#fff0b0", outline=0.0004), toon("Christmas_Green_ACC", "#1f8a4c", "#0e4a2b", "#1a4a30", outline=0.0005)]
 
     # Meshes and nodes
     for mesh in j["meshes"]:
@@ -720,9 +840,43 @@ def main(source, target, thumbnail=None):
     end = hang("Cross_Pendant_End", swing, low_end)
     feel = {"dragForce": 0.35, "gravityPower": 0, "hitRadius": 0, "stiffness": 1.6}
     j["extensions"]["VRMC_springBone"]["springs"].append({"name": "Pendant", "joints": [{"node": swing, **feel}, {"node": end, **feel}]})
+
+    # The Christmas outfit. The window shows the parts whose names start with Xmas_ only when she wears it.
+    head = bones["head"]["node"]
+    cloth, follow, brim, pom, hat_bones = santa_hat(at(head)[:3, 3])
+    hat = [hang("Xmas_Hat", head, hat_bones[0], (brim, 4))]
+    hat.append(hang("Xmas_Hat_Middle", hat[0], hat_bones[1]))
+    hat.append(hang("Xmas_Hat_Tip", hat[1], hat_bones[2], (pom, 4)))
+    hat.append(hang("Xmas_Hat_End", hat[2], hat_bones[3]))
+    floppy = {"dragForce": 0.45, "gravityPower": 0.06, "gravityDir": [0, -1, 0], "hitRadius": 0, "stiffness": 0.9}
+    j["extensions"]["VRMC_springBone"]["springs"].append({"name": "Hat", "joints": [{"node": n, **floppy} for n in hat[1:]]})
+
+    def wear(name, shape, weights, joints, skin, material):
+        made = out.geometry(*shape)
+        whole = np.round(weights / weights.sum(1, keepdims=True) * 65535)
+        whole[np.arange(len(whole)), whole.argmax(1)] += 65535 - whole.sum(1)
+        made["attributes"] |= {"JOINTS_0": out.add(joints, "u1"), "WEIGHTS_0": out.add(whole, "u2", normalized=True)}
+        j["meshes"].append({"name": name, "primitives": [{**made, "material": material}]})
+        nodes.append({"name": name, "mesh": len(j["meshes"]) - 1, "skin": skin})
+        j["scenes"][0]["nodes"].append(len(nodes) - 1)
+    body_skin = next(n["skin"] for n in nodes if n.get("mesh") == 0)
+    arms = sleeves(body, j["skins"][body_skin]["joints"], nodes, bones)
+    wear("Xmas_Sleeves", (arms.p, arms.n, arms.t), arms.w, arms.j, body_skin, first + 3)
+    for side in ("left", "right"):
+        wrist, elbow = where(f"{side}Hand"), where(f"{side}LowerArm")
+        along = (wrist - elbow) / np.linalg.norm(wrist - elbow)
+        a = np.cross(along, [0, 0, 1.0])
+        a /= np.linalg.norm(a)
+        cuff = fur_ring(wrist - along * 0.021, a, np.cross(along, a), 0.0305, 0.0125, 46, 12)
+        hang(f"Xmas_Cuff_{side}", bones[f"{side}LowerArm"]["node"], wrist, (cuff, 4))
+    bell, slit, bow = bell_and_bow(ring_low)
+    hang("Xmas_Bell", neck, ring_low, (bell, 5), (slit, 0), (bow, 6))
     for skin in j["skins"]:
         matrices = src.array(skin["inverseBindMatrices"])
         skin["inverseBindMatrices"] = out.add(matrices, "f4", target=None)
+    inverse = np.stack([np.linalg.inv(at(n)).T.ravel() for n in hat])
+    j["skins"].append({"joints": hat, "inverseBindMatrices": out.add(inverse, "f4", width=16, target=None)})
+    wear("Xmas_Hat_Cloth", cloth, follow, np.tile([0, 1, 2, 3], (len(follow), 1)), len(j["skins"]) - 1, first + 3)
 
     # Who she is
     vrm = j["extensions"]["VRMC_vrm"]
@@ -735,7 +889,7 @@ def main(source, target, thumbnail=None):
     if thumbnail:
         vrm["meta"]["thumbnailImage"] = len(out.images) - 1
     j["textures"] = [{"sampler": 0, "source": t["source"]} for t in j["textures"][:len(j["images"]) - 1]]
-    j["textures"] += [{"sampler": 0, "source": at} for swap in swaps.values() for at in swap.values()]
+    j["textures"] += [{"sampler": 0, "source": at} for at in extra]
     assert [t["source"] for t in j["textures"]] == list(range(len(j["textures"])))
     j["samplers"] = [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}]
     j["images"], j["accessors"], j["bufferViews"] = out.images, out.accessors, out.views
