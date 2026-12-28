@@ -25,6 +25,7 @@ let lastGestureTs = 0;
 let lastSayTs = openedAt; // a reply from before the window opened stays unread
 let lastHushTs = 0;
 let lastAction = 0;
+let posing = 0; // the pose shown from the settings page, until its time is up
 
 const speaker = createSpeaker({ engine, api, settings: () => settings, onDone: hush });
 
@@ -103,6 +104,11 @@ async function showModel() {
 
 const actions = {
   gesture: name => engine.playGesture(name),
+  pose(name) {
+    engine.setAgentState(name);
+    clearTimeout(posing);
+    posing = setTimeout(() => { posing = 0; engine.setAgentState(talking ? 'speaking' : mood); }, 9000);
+  },
   stop: () => engine.stopAnimation(),
   react: emotion => feel({ emotion }),
   headpat: () => engine.triggerHeadpat(),
@@ -142,7 +148,7 @@ async function poll() {
       lastTs = s.ts;
       mood = s.state;
       if (mood !== 'idle') engine.wake();
-      if (!talking) engine.setAgentState(mood);
+      if (!talking && !posing) engine.setAgentState(mood);
       if (s.reaction && s.reaction.ts !== lastReactionTs) {
         lastReactionTs = s.reaction.ts;
         engine.triggerReaction(s.reaction.name, s.reaction.ms || 2500, 0.8);

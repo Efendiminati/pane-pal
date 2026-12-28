@@ -6,8 +6,18 @@ import { VRMAnimationLoaderPlugin, createVRMAnimationClip } from '@pixiv/three-v
 import { createAvatarVfx, createSnoreSynth } from './avatar-vfx.js';
 import { createAsciiView } from './ascii-view.js';
 import { createBlush, createEyebags } from './face-patches.js';
+import { createProps, handout, squeeze } from './props.js';
 
-export const GESTURE_PRESETS = ['wave', 'nod', 'shake', 'bow', 'cheer'];
+export const GESTURE_PRESETS = ['wave', 'bye', 'nod', 'perk', 'shake', 'shrug', 'startle', 'slump', 'bow', 'cheer'];
+const GESTURE_MS = { wave: 2900, bye: 2800, nod: 1400, perk: 1700, shake: 1500, shrug: 2000, startle: 1500, slump: 3000, bow: 2100 };
+// The face that goes with a state or a gesture: which one, and how much of it
+const STATE_FACES = {
+  thinking: ['relaxed', 0.25], planning: ['relaxed', 0.3], reading: ['relaxed', 0.12], searching: ['surprised', 0.18],
+  working: ['surprised', 0.16], waiting: ['sad', 0.3], delegating: ['happy', 0.28], compacting: ['angry', 0.4],
+};
+const GESTURE_FACES = {
+  wave: ['happy', 0.6], bye: ['happy', 0.55], perk: ['surprised', 0.5], shrug: ['sad', 0.4], startle: ['surprised', 0.9], slump: ['sad', 0.85],
+};
 
 export const DEFAULT_SETTINGS = {
   default_model: '',
@@ -47,7 +57,18 @@ export const DEFAULT_SETTINGS = {
   anim_working: true,
   anim_speaking: true,
   anim_listening: true,
+  anim_planning: true,
+  anim_reading: true,
+  anim_searching: true,
+  anim_waiting: true,
+  anim_delegating: true,
+  anim_compacting: true,
   anim_wave: true,
+  anim_bye: true,
+  anim_perk: true,
+  anim_shrug: true,
+  anim_startle: true,
+  anim_slump: true,
   anim_nod: true,
   anim_shake: true,
   anim_bow: true,
@@ -151,6 +172,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   let currentVrm = null;
   const eyebags = createEyebags(scene);
   const blush = createBlush(scene);
+  const props = createProps(scene);
   let currentModelLabel = '';
   const trackedMaterials = new Map();
   const trackedMeshes = new Map();
@@ -159,7 +181,8 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   let reactionExpr = null;
   let reactionIntensity = 0.9;
   let reactionUntil = 0;
-  let agentState = 'idle'; // idle | listening | thinking | working | speaking
+  let agentState = 'idle'; // a key of stateW
+  let stateAge = 0; // seconds in it
   let listeningLevel = 0;
   let speakPulse = 0;
   let lipAa = 0;
@@ -268,8 +291,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       currentAction.stop();
       currentAction = null;
     }
-    const dur =
-      clean === 'nod' ? 1400 : clean === 'shake' ? 1500 : clean === 'bow' ? 2100 : clean === 'wave' ? 2900 : durationMs;
+    const dur = GESTURE_MS[clean] ?? durationMs;
     activeGesture = { name: clean, startedAt: performance.now(), durationMs: dur };
     setActiveAnim(clean);
   }
@@ -586,6 +608,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     frameAvatar(vrm);
     eyebags.fit(vrm);
     blush.fit(vrm);
+    props.fit(vrm);
     findTiredShapes(vrm);
 
     const ver = vrm.meta?.metaVersion === '1' ? 'VRM 1.0' : 'VRM 0.x';
@@ -650,7 +673,9 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   const wob = (t, s) =>
     Math.sin(t * 0.71 + s) * 0.5 + Math.sin(t * 1.33 + s * 2.1) * 0.3 + Math.sin(t * 2.17 + s * 3.7) * 0.2;
 
-  const stateW = { idle: 1, listening: 0, thinking: 0, working: 0, speaking: 0 };
+  const stateW = {
+    idle: 1, listening: 0, thinking: 0, planning: 0, reading: 0, searching: 0, working: 0, waiting: 0, delegating: 0, compacting: 0, speaking: 0,
+  };
   let idleAction = null; // { name, age, dur, side }
   let idleActionW = 0;
   let idleActionTimer = 5 + Math.random() * 5;
@@ -724,6 +749,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   }
 
   function updateMotion(dt) {
+    stateAge += dt;
     const k = Math.min(1, dt * 3.2);
     for (const s of Object.keys(stateW)) {
       const on = agentState === s && settings[`anim_${s}`] !== false;
@@ -990,6 +1016,106 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       }
     }
 
+    /** Both arms, or one, in a pose: the same numbers mean the same on either side. */
+    const arm = (sides, w, { out, fwd = 0, inward = 0, bend = 0, lift = 0, twist = 0, hand = 0, curl = 0.4 }) => {
+      if (!armsOn) return;
+      for (const s of sides) {
+        const sign = s === 'l' ? -1 : 1;
+        mix(`${s}UpZ`, out * sign, w); // 1.5 hangs down, 0 straight out to the side
+        mix(`${s}UpX`, fwd * ARM_FWD, w);
+        mix(`${s}UpY`, inward * (s === 'l' ? L_INWARD : R_INWARD), w);
+        mix(`${s}LoY`, bend * (s === 'l' ? L_ELBOW : R_ELBOW), w);
+        mix(`${s}LoZ`, -lift * sign, w);
+        mix(`${s}LoX`, twist, w);
+        mix(`${s}HandZ`, hand * sign, w);
+        mix(`${s}Curl`, curl, w);
+      }
+    };
+
+    // Reading: a book in both hands, eyes along the lines, a page turned now and then
+    const wR = stateW.reading;
+    if (wR > 0.001) {
+      const turning = envelope((stateAge % 3.6) - 2.5, 1, 0.3, 0.3);
+      P.headX += (0.17 + Math.sin(t * 0.7) * 0.015) * wR;
+      P.neckY += (((t * 0.55) % 1) - 0.5) * 0.09 * wR;
+      P.neckZ += 0.05 * wR;
+      P.spineX += 0.02 * wR;
+      arm('lr', wR, { out: 1.28, fwd: 0.24, inward: 0.3, bend: 1.58, twist: -0.35, curl: 0.42 });
+      P.rUpY += 0.22 * turning * R_INWARD * wR;
+      P.rHandZ += 0.35 * turning * wR;
+    }
+
+    // Searching: a hand over her eyes, the other on her hip, looking far and wide
+    const wQ = stateW.searching;
+    if (wQ > 0.001) {
+      const look = Math.sin(stateAge * 0.95);
+      P.neckY += look * 0.34 * wQ;
+      P.headX += -0.02 * wQ;
+      P.spineX += 0.05 * wQ;
+      P.spineY += look * 0.1 * wQ;
+      P.spineZ += look * 0.02 * wQ;
+      arm('r', wQ, { out: 0.02, fwd: 0.1, inward: 0.5, bend: 2.2, lift: 0.7, hand: 0.35, curl: 0.06 });
+      arm('l', wQ, { out: 0.85, fwd: 0.1, inward: -0.1, lift: -1.25, bend: 0.85, curl: 0.5 });
+    }
+
+    // Planning: writes on a clipboard, then looks up for the next step
+    const wP = stateW.planning;
+    if (wP > 0.001) {
+      const up = envelope((stateAge % 6) - 4.1, 1.8, 0.35, 0.4);
+      const line = (stateAge * 0.8) % 1;
+      const write = 1 - up;
+      P.headX += (0.2 - 0.3 * up) * wP;
+      P.neckY += (0.1 - 0.24 * up) * wP;
+      P.neckZ += (0.03 + 0.07 * up) * wP;
+      arm('l', wP, { out: 1.28, fwd: 0.16, inward: 0.45, bend: 1.42, twist: -0.6, curl: 0.45 });
+      arm('r', wP, { out: 1.2, fwd: 0.16 + 0.14 * up, inward: 0.56 - 0.24 * up, bend: 1.86 - 0.2 * up, twist: 0.5, curl: 0.72 });
+      P.rUpY += (line - 0.5) * 0.12 * write * wP;
+      P.rHandZ += Math.sin(t * 17) * 0.09 * write * wP;
+      P.rLoY += Math.sin(t * 11) * 0.025 * write * wP;
+      P.rUpX += 0.2 * up * ARM_FWD * wP;
+      P.rLoY += 0.4 * up * R_ELBOW * wP; // the pencil goes up to her chin
+    }
+
+    // Waiting for a long command: arms crossed, a finger tapping, now and then a look at her wrist
+    const wA = stateW.waiting;
+    if (wA > 0.001) {
+      const watch = envelope((stateAge % 8) - 4.6, 2.6, 0.45, 0.5);
+      P.headX += (0.02 + 0.2 * watch) * wA;
+      P.neckY += (Math.sin(t * 0.5) * 0.12 * (1 - watch) + 0.14 * watch) * wA;
+      P.neckZ += (0.08 - 0.05 * watch) * wA;
+      P.spineZ += (0.035 + Math.sin(t * 0.8) * 0.012) * wA;
+      P.spineX += -0.02 * wA;
+      arm('r', wA, { out: 1.25, fwd: 0.35, inward: 0.95, bend: 1.62, twist: 0.35, curl: 0.35 });
+      arm('l', wA, { out: 1.25, fwd: 0.3 + 0.22 * watch, inward: 0.95 - 0.3 * watch, bend: 1.5 + 0.3 * watch, twist: 0.35 + 0.8 * watch, curl: 0.35 + 0.3 * watch });
+      P.rHandZ += Math.max(0, Math.sin(t * 9)) * 0.22 * (1 - watch) * wA;
+    }
+
+    // Subagents at work: hands them one sheet after another from the pile on her other hand
+    const wD = stateW.delegating;
+    if (wD > 0.001) {
+      const { out, turn } = handout(stateAge);
+      const high = turn % 2;
+      P.neckY += (0.12 - 0.42 * out) * wD;
+      P.headX += (0.14 * (1 - out) - 0.05 * high * out) * wD;
+      P.neckZ += 0.05 * out * wD;
+      P.spineY += (0.05 - 0.12 * out) * wD;
+      arm('l', wD, { out: 1.28, fwd: 0.35, inward: 0.28, bend: 1.45, twist: -1.3, curl: 0.15 });
+      arm('r', wD, { out: 1.25 - 0.1 * high * out, fwd: 0.36 + (0.1 + 0.25 * high) * out, inward: 0.5 - 0.5 * out, bend: 1.5, twist: 0.1, curl: 0.5 });
+    }
+
+    // Compacting: squeezes a big loose ball of paper until it is tiny
+    const wC = stateW.compacting;
+    if (wC > 0.001) {
+      const wide = squeeze(stateAge);
+      const strain = (1 - wide) * (0.6 + 0.4 * Math.sin(t * 23));
+      P.headX += (0.13 + 0.05 * (1 - wide)) * wC;
+      P.neckZ += Math.sin(t * 23) * 0.006 * strain * wC;
+      P.spineX += 0.05 * (1 - wide) * wC;
+      P.lShZ += 0.07 * (1 - wide) * wC;
+      P.rShZ -= 0.07 * (1 - wide) * wC;
+      arm('lr', wC, { out: 1.22 - 0.1 * wide, fwd: 0.42, inward: 0.62 - 0.4 * wide + Math.sin(t * 23) * 0.008 * strain, bend: 1.5, curl: 0.3 + 0.15 * wide });
+    }
+
     // Speaking: nods on emphasis, alternating "explaining" hand gestures
     const wS = stateW.speaking;
     if (wS > 0.001) {
@@ -1091,7 +1217,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       for (const key of POSE_KEYS) P[key] += (S[key] - P[key]) * sleepWeight;
     }
 
-    // Procedural gesture presets (wave | nod | shake | bow | cheer | wake)
+    // Procedural gestures: GESTURE_PRESETS and the wake-up stretch
     gestureEnv = 0;
     if (activeGesture) {
       const gElapsed = performance.now() - activeGesture.startedAt;
@@ -1138,6 +1264,61 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
           P.rLoZ = -Math.sin(p * Math.PI * 6) * 0.25 * env;
           P.spineX += -0.05 * env;
           P.headX += -0.08 * env;
+        } else if (g === 'bye') {
+          // Same arm as the wave, but the fingers open and close
+          const age = gElapsed / 1000;
+          const up = envelope(age, activeGesture.durationMs / 1000, 0.5, 0.6);
+          const folded = 0.5 - 0.5 * Math.cos(Math.max(0, age - 0.45) * 9.5);
+          arm('r', up, { out: 1.12, fwd: 0.34, inward: 0.32, lift: 2.6, twist: -1.45, hand: 0.12 * folded, curl: 0.04 + 0.72 * folded });
+          P.rUpY += 1.2 * Math.sin(Math.PI * up) * R_INWARD;
+          P.neckZ += (0.13 + Math.sin(age * 2.4) * 0.03) * up;
+          P.headX += 0.03 * up;
+          gestureEnv = up;
+        } else if (g === 'perk') {
+          // Something is done over there: up straight, then a look to the side
+          const age = gElapsed / 1000;
+          const up = envelope(age, activeGesture.durationMs / 1000, 0.14, 0.5);
+          const side = envelope(age - 0.3, activeGesture.durationMs / 1000 - 0.35, 0.2, 0.45);
+          P.spineX += -0.06 * up;
+          P.chestX += -0.05 * up;
+          P.headX += (-0.1 * up + 0.04 * side);
+          P.neckY += 0.46 * side;
+          P.neckZ += -0.06 * side;
+          P.lShZ += 0.07 * up;
+          P.rShZ -= 0.07 * up;
+          gestureEnv = up;
+        } else if (g === 'shrug') {
+          const up = envelope(gElapsed / 1000, activeGesture.durationMs / 1000, 0.35, 0.5);
+          arm('lr', up, { out: 1.2, fwd: 0.42, inward: 0.32, bend: 1.3, lift: 0.35, twist: -1.7, hand: -0.35, curl: 0.12 });
+          P.lShZ += 0.2 * up;
+          P.rShZ -= 0.2 * up;
+          P.neckZ += 0.17 * up;
+          P.headX += 0.03 * up;
+          gestureEnv = up;
+        } else if (g === 'startle') {
+          // A jolt back with both hands up, held a moment, then she calms down
+          const age = gElapsed / 1000;
+          const up = envelope(age, activeGesture.durationMs / 1000, 0.12, 0.6);
+          const jolt = Math.exp(-age * 5) * Math.sin(age * 26);
+          arm('lr', up, { out: 1.02, fwd: 0.3, inward: 0.32, lift: 2.3, twist: -1.3, curl: 0.08 });
+          for (const s of ['l', 'r']) P[`${s}UpY`] += Math.sin(Math.PI * up) * (s === 'l' ? L_INWARD : R_INWARD); // up in front of her
+          P.spineX += (-0.13 + jolt * 0.04) * up;
+          P.headX += (-0.05 + jolt * 0.05) * up;
+          P.lShZ += 0.16 * up;
+          P.rShZ -= 0.16 * up;
+          gestureEnv = up;
+        } else if (g === 'slump') {
+          // Everything sinks, with one long breath out
+          const age = gElapsed / 1000;
+          const down = envelope(age, activeGesture.durationMs / 1000, 0.9, 0.7);
+          arm('lr', down, { out: 1.42, fwd: 0.16, bend: 0.1, curl: 0.35 });
+          P.spineX += (0.17 + Math.sin(age * 2.2) * 0.02) * down;
+          P.chestX += 0.08 * down;
+          P.headX += 0.26 * down;
+          P.neckZ += 0.05 * down;
+          P.lShZ -= 0.12 * down;
+          P.rShZ += 0.12 * down;
+          gestureEnv = down;
         } else if (g === 'wake') {
           // Woken up: right arm stretches overhead, left hand covers the yawn
           mix('rUpZ', -1.05, env);
@@ -1190,18 +1371,14 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     } else {
       reactionExpr = null;
       if (manualExpr === 'neutral') {
-        if (activeGesture?.name === 'wave') {
-          activeExpr = 'happy';
-          activeGoal = 0.6 * gestureEnv;
+        if (GESTURE_FACES[activeGesture?.name]) {
+          [activeExpr, activeGoal] = GESTURE_FACES[activeGesture.name];
+          activeGoal *= gestureEnv;
         } else if (agentState === 'listening') {
           activeExpr = 'happy';
           activeGoal = 0.14 + Math.min(1, Math.max(0, listeningLevel)) * 0.14;
-        } else if (agentState === 'working') {
-          activeExpr = 'surprised';
-          activeGoal = 0.16;
-        } else if (agentState === 'thinking') {
-          activeExpr = 'relaxed';
-          activeGoal = 0.25;
+        } else if (STATE_FACES[agentState]) {
+          [activeExpr, activeGoal] = STATE_FACES[agentState];
         } else if (sleepWeight > 0.15) {
           activeExpr = 'relaxed';
           activeGoal = 0.28 * sleepWeight;
@@ -1400,9 +1577,16 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   function updateLookAt(dt) {
     const active = Boolean(settings.look_at_cursor) && !isSleeping;
     // States steer the eyes: thinking looks up to the side, working looks down at the "keys"
-    const focus = Math.min(0.85, stateW.thinking + stateW.working * (1 - workGlanceW));
-    let biasX = stateW.thinking * 0.55 * thinkSideW;
-    let biasY = stateW.thinking * 0.6 + stateW.working * (-0.55 + workGlanceW * 0.75);
+    // and whatever is in her hands is looked at
+    const { thinking, working, reading, searching, planning, delegating, compacting } = stateW;
+    const lookUp = envelope((stateAge % 6) - 4.1, 1.8, 0.35, 0.4); // from her clipboard
+    const { out } = handout(stateAge);
+    const watch = stateW.waiting * envelope((stateAge % 8) - 4.6, 2.6, 0.45, 0.5);
+    const focus = Math.min(0.85, thinking + working * (1 - workGlanceW) + reading + searching + planning + delegating + compacting + watch);
+    let biasX = thinking * 0.55 * thinkSideW + reading * (((elapsed * 0.55) % 1) - 0.5) * 0.4 +
+      searching * Math.sin(stateAge * 0.95 + 0.4) * 0.7 - planning * 0.5 * lookUp - delegating * 0.7 * out + watch * 0.25;
+    let biasY = thinking * 0.6 + working * (-0.55 + workGlanceW * 0.75) - reading * 0.6 + searching * 0.1 +
+      planning * (-0.55 + 1.15 * lookUp) - delegating * 0.45 * (1 - out) - compacting * 0.6 - watch * 0.6;
     if (idleAction && (idleAction.name === 'glance' || idleAction.name === 'look_around')) {
       const sweep = idleAction.name === 'glance' ? 1 : Math.sin(idleAction.age * 1.9);
       biasX += idleActionW * stateW.idle * idleAction.side * sweep * 0.8;
@@ -1447,6 +1631,8 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       updateExpressions(currentVrm, dt);
       moveTiredShapes(0); // take last frame's off before the expressions are worked out
       currentVrm.update(dt);
+      if (currentAction) props.hide();
+      else props.update(currentVrm, stateW, stateAge);
       tiredFaceW += ((reactionExpr || manualExpr !== 'neutral' ? 0 : tiredW) - tiredFaceW) * Math.min(1, dt * 6);
       moveTiredShapes(tiredFaceW);
       eyebags.update(tiredW);
@@ -1518,7 +1704,8 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     },
     setAgentState(nextState) {
       const prev = agentState;
-      agentState = nextState || 'idle';
+      agentState = nextState in stateW ? nextState : 'idle';
+      if (agentState !== prev) stateAge = 0;
       if (agentState !== 'idle') wakeUp();
       else if (prev !== 'idle') idleElapsed = 0;
       if (agentState === 'speaking') speakPulse = 1;
@@ -1592,6 +1779,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       scene.remove(lookTarget);
       eyebags.clear();
       blush.clear();
+      props.dispose();
       vfx.dispose();
       asciiView.dispose();
       snoreSynth.dispose();

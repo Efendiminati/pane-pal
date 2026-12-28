@@ -8,9 +8,17 @@ import { girl, type Girl } from './girl'
 // pane-pal: launches a small always-on-top window (window/main.py, pywebview + WebView2) that runs
 // a live three.js VRM avatar, and tells it what Claude is doing, and what it answered, through a
 // state file it polls. In a terminal it can draw her, or Claude's creature, out of characters instead.
-type Mood = 'idle' | 'thinking' | 'working' | 'speaking' | 'listening'
+type Mood = 'idle' | 'thinking' | 'planning' | 'reading' | 'searching' | 'working' | 'waiting' | 'delegating' | 'compacting' | 'listening' | 'speaking'
+type Gesture = 'wave' | 'bye' | 'nod' | 'perk' | 'shake' | 'shrug' | 'startle' | 'slump'
 const SPEAK_MS = 3500
-const READING = new Set(['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch', 'ToolSearch', 'Skill', 'LS'])
+const LONG_MS = 20_000 // a command that runs longer than this has her waiting for it
+const READING = new Set(['Read', 'Grep', 'Glob', 'ToolSearch', 'Skill', 'LS'])
+const WEB = /^(?:WebFetch|WebSearch|mcp__.*(?:search|scrape|crawl|browser).*)$/i
+// Fewer moods are drawn in characters.
+const DRAWN: Record<Mood, Pose> = {
+  idle: 'idle', listening: 'idle', thinking: 'thinking', planning: 'thinking', reading: 'thinking', searching: 'thinking',
+  working: 'working', waiting: 'working', delegating: 'working', compacting: 'working', speaking: 'speaking',
+}
 const PERSON = new Set(['composer', 'bridge', 'sdk', 'unclassified']) // where a prompt the person sent can come from
 
 const PROMPT_ROWS = 5 // the prompt with its rules and footer, which she stands on
@@ -35,8 +43,13 @@ let statePath = ''
 let mood: Mood = 'idle'
 let moodSince = 0
 let activeTools = 0
+let isTurn = false // the main conversation is at work
+let isPlanning = false // plan mode
+const agents = new Set<string>() // the subagents at work
+const begun = new Set<string>() // the running calls that got past their approval
+let askedAt = 0 // when Claude last stopped for an answer
 let reaction: { name: string; ms: number; ts: number } | null = null
-let gesture: { name: 'wave' | 'nod' | 'shake'; ts: number } | null = null // the last one asked of her; the window picks bow and cheer from the reply
+let gesture: { name: Gesture; ts: number } | null = null // the last one asked of her; the window picks bow and cheer from the reply
 type Spoken = { speech?: string; emotion?: string }
 let say: ({ text: string; ts: number } & Spoken) | null = null // the last reply, for the window to read aloud
 let writing = new AbortController() // the spoken version being written; a new turn drops it
@@ -96,9 +109,17 @@ async function handOver($: EngineInterface, text: string): Promise<void> {
   await writeState($)
 }
 
+let written: Promise<unknown> = Promise.resolve() // the write under way
+
+/** One write at a time, each with what is true by then: two at once could land in the wrong order. */
 async function writeState($: EngineInterface): Promise<void> {
   if (statePath === '') return
-  await $.fs.write(statePath, JSON.stringify({ state: mood, ts: Date.now(), reaction, gesture, say, hush }))
+  const before = written
+  let done = () => {}
+  written = new Promise<void>(r => { done = r })
+  await before
+  await $.fs.write(statePath, JSON.stringify({ state: mood, ts: Date.now(), reaction, gesture, say, hush })).catch(() => {}) // the next one says it all again
+  done()
 }
 
 function setMood($: EngineInterface, next: Mood): void {
@@ -111,6 +132,23 @@ function setMood($: EngineInterface, next: Mood): void {
 function react($: EngineInterface, name: string, ms: number): void {
   reaction = { name, ms, ts: Date.now() }
   void writeState($)
+}
+
+function gesticulate($: EngineInterface, name: Gesture): void {
+  gesture = { name, ts: Date.now() }
+  void writeState($)
+}
+
+/** What she does when no tool runs: Claude is thinking, its subagents are at work, or nothing goes on. */
+function between(): Mood {
+  if (isTurn) return isPlanning ? 'planning' : 'thinking'
+  return agents.size > 0 ? 'delegating' : 'idle'
+}
+
+function toolMood(tool: string): Mood {
+  if (tool === 'Agent') return 'delegating'
+  if (WEB.test(tool)) return 'searching'
+  return READING.has(tool) ? 'reading' : 'working'
 }
 
 function windowSettings(): string {
@@ -158,8 +196,7 @@ function poseNow(): Pose {
   const now = Date.now()
   if (reaction && now - reaction.ts < reaction.ms && (reaction.name === 'sad' || reaction.name === 'happy')) return reaction.name
   if (mood === 'speaking' && (say?.emotion === 'happy' || say?.emotion === 'sad')) return say.emotion
-  if (mood === 'listening') return 'idle' // not drawn in characters
-  return mood === 'idle' && now - moodSince > SLEEP_AFTER_MS ? 'sleep' : mood
+  return mood === 'idle' && now - moodSince > SLEEP_AFTER_MS ? 'sleep' : DRAWN[mood]
 }
 
 function picture(room: { columns: number; rows: number }): Grid | null {
@@ -216,7 +253,9 @@ export const register: Register = on => {
     } else if ((await $.store.get('hidden').catch(() => undefined)) !== true) launchWindow($)
     $.clock.every(1000, () => {
       if (!isTerminal) void watchWindow($)
-      if (mood === 'speaking' && Date.now() - moodSince > SPEAK_MS) setMood($, 'idle')
+      const lasted = Date.now() - moodSince
+      if (mood === 'speaking' && lasted > SPEAK_MS) setMood($, between())
+      if (mood === 'working' && lasted > LONG_MS) setMood($, 'waiting')
     })
     return started
   })
@@ -286,13 +325,19 @@ export const register: Register = on => {
   })
 
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) {
+    if (e.agentId !== undefined) {
+      agents.add(e.agentId)
+      if (mood === 'idle') setMood($, between())
+    } else {
+      isPlanning = (await $.state.get({ plugin: 'engine', key: 'mode' }).catch(() => undefined))?.value === 'plan'
+      isTurn = true
+      begun.clear()
       activeTools = 0
       writing.abort()
       writing = new AbortController()
       say = null
       hush = Date.now()
-      mood = 'thinking'
+      mood = between()
       moodSince = hush
       void writeState($)
     }
@@ -300,43 +345,95 @@ export const register: Register = on => {
   })
 
   on('prompt.submit', ($, e, next) => {
-    if (e.isMeta !== true && PERSON.has(e.origin.kind)) {
-      gesture = { name: 'nod', ts: Date.now() }
-      void writeState($)
-    }
+    if (e.origin.kind === 'task-notification' && e.turnId === undefined) gesticulate($, 'perk') // a finished task wakes her
+    else if (e.isMeta !== true && PERSON.has(e.origin.kind)) gesticulate($, 'nod')
+    return next(e)
+  })
+
+  on('state.set', { plugin: 'engine', key: 'mode' }, ($, e, next) => {
+    isPlanning = e.value === 'plan'
+    if (mood === 'thinking' || mood === 'planning') setMood($, between())
     return next(e)
   })
 
   // An approval, a question, a dialog: Claude has stopped until the person answers.
   on('session.state', ($, e, next) => {
-    if (e.status === 'waiting') setMood($, 'listening')
-    else if (mood === 'listening') setMood($, e.status === 'idle' ? 'idle' : activeTools > 0 ? 'working' : 'thinking')
+    if (e.status === 'waiting') {
+      askedAt = Date.now()
+      setMood($, 'listening')
+    } else if (mood === 'listening') setMood($, activeTools > 0 ? 'working' : between())
     return next(e)
   })
 
   on('tool.call', async ($, e, next) => {
     if (e.agentId !== undefined) return next(e)
+    const id = e.tool_use_id ?? ''
+    const calledAt = Date.now()
+    isTurn = true
     activeTools++
-    if (mood !== 'listening') setMood($, READING.has(e.tool) ? 'thinking' : 'working')
+    if (mood !== 'listening') setMood($, toolMood(e.tool))
     try {
       const ran = await next(e)
-      if (ran.deny === undefined && ran.isError === true) {
+      if (!begun.has(id) && askedAt >= calledAt && (ran.deny !== undefined || ran.isError === true)) gesticulate($, 'shrug') // the person said no
+      else if (ran.deny === undefined && ran.isError === true) {
         gesture = { name: 'shake', ts: Date.now() }
         react($, 'sad', 2500)
       }
       return ran
     } finally {
+      begun.delete(id)
       activeTools = Math.max(0, activeTools - 1)
-      if (activeTools === 0 && mood !== 'speaking') setMood($, 'thinking')
+      if (activeTools === 0 && isTurn) setMood($, between())
     }
   }).catch(($, e, next) => next(e))
 
+  on('tool.run', ($, e, next) => {
+    if (e.agentId === undefined) {
+      begun.add(e.tool_use_id ?? '')
+      if (mood === 'listening') setMood($, toolMood(e.tool))
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('session.compact', async ($, e, next) => {
+    if (e.trigger === 'precompute' || e.agentId !== undefined) return next(e) // done ahead of time, nobody waits for it
+    setMood($, 'compacting')
+    try {
+      return await next(e)
+    } finally {
+      if (mood === 'compacting') setMood($, between())
+    }
+  })
+
   on('turn.complete', async ($, e, next) => {
     const done = await next(e)
-    if (e.agentId === undefined) {
-      if (e.reason === 'answer' && e.answer.trim() !== '') void handOver($, e.answer)
-      else setMood($, 'speaking')
+    if (e.agentId !== undefined) {
+      agents.delete(e.agentId)
+      if (mood === 'delegating' && activeTools === 0) setMood($, between())
+      return done
+    }
+    isTurn = false
+    if (e.reason === 'answer' && e.answer.trim() !== '') {
+      void handOver($, e.answer)
+      return done
+    }
+    setMood($, between())
+    // A "no" to an approval can stop the turn too; the shrug says it all then.
+    if (e.reason === 'aborted' && !(gesture?.name === 'shrug' && Date.now() - gesture.ts < 1500)) gesticulate($, 'startle')
+    else if (e.reason === 'error' || e.reason === 'refusal') {
+      gesture = { name: 'slump', ts: Date.now() }
+      react($, 'sad', 4000)
     }
     return done
+  })
+
+  on('session.end', async ($, e, next) => {
+    isTurn = false
+    agents.clear()
+    mood = 'idle'
+    moodSince = Date.now()
+    if (e.reason === 'prompt_input_exit' || e.reason === 'logout' || e.reason === 'other') gesture = { name: 'bye', ts: moodSince }
+    await writeState($)
+    return next(e)
   })
 }

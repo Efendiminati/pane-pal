@@ -67,6 +67,8 @@ DEFAULTS = {
     "idle_sleep_enabled": True, "idle_sleep_delay_s": 180, "idle_sleep_snore": False,
     "anim_wake": False, "anim_thinking": True, "anim_working": True, "anim_speaking": True,
     "anim_listening": True, "anim_wave": True, "anim_nod": True, "anim_shake": True, "anim_bow": True, "anim_cheer": True,
+    "anim_planning": True, "anim_reading": True, "anim_searching": True, "anim_waiting": True, "anim_delegating": True,
+    "anim_compacting": True, "anim_bye": True, "anim_perk": True, "anim_shrug": True, "anim_startle": True, "anim_slump": True,
     "anim_glance": True, "anim_look_around": True, "anim_tilt": True, "anim_stretch": True,
     "anim_shift": True, "anim_hands": True,
     "default_expression": "neutral",

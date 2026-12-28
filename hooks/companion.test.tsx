@@ -44,7 +44,7 @@ test('she waves at a new session, nods at a message, listens while Claude waits 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect(last().gesture.name).toBe('wave')
 
-  await $.prompt.submit({ text: 'a task is done', wait: false, origin: { kind: 'task-notification' } })
+  await $.prompt.submit({ text: 'a peer writes', wait: false, origin: { kind: 'peer' } })
   expect(last().gesture.name).toBe('wave')
   await $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } })
   expect(last().gesture.name).toBe('nod')
@@ -80,6 +80,139 @@ for (const [reply, gesture] of [
     expect(gestureOf(reply, moodOf(reply).emotion)).toBe(gesture)
   })
 }
+
+/** A session whose tools wait for `finish`, and the state the window reads. */
+async function session($: any, on: any) {
+  const writes: string[] = []
+  const it = {
+    last: () => JSON.parse(writes.at(-1)!),
+    gestures: () => writes.map(w => JSON.parse(w).gesture?.name),
+    states: () => writes.map(w => JSON.parse(w).state),
+    finish: (_: unknown) => {},
+    until: async (state: string) => {
+      for (let i = 0; i < 100 && it.last().state !== state; i++) await new Promise(r => setTimeout(r, 5))
+      expect(it.last().state).toBe(state)
+    },
+    tick: () => {},
+    mode: 'default',
+    asks: false, // whether a tool needs an approval, which `finish` then refuses
+  }
+  on('command.register', () => ({ value: { command: 'companion' } }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+  on('process.spawn', async function* () { return { value: { code: 0, signal: null } } })
+  on('fs.write', (_: unknown, e: any) => { writes.push(e.text); return { value: undefined } })
+  on('clock.every', () => ({ value: undefined }))
+  on('state.get', () => ({ value: { value: it.mode, version: 1 } }))
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('session.state', (_: unknown, e: any) => ({ status: e.status }))
+  on('session.end', (_: unknown, e: any) => ({ sessionId: e.sessionId }))
+  on('session.compact', () => new Promise(r => { it.finish = r }))
+  on('prompt.submit', (_: unknown, e: any) => ({ text: e.text }))
+  on('turn.start', (_: unknown, e: any) => ({ turnId: e.turnId }))
+  on('turn.complete', (_: unknown, e: any) => ({ text: e.answer }))
+  on('tool.check', async () => {
+    if (!it.asks) return { decision: 'allow' }
+    await new Promise(r => { it.finish = r })
+    return { decision: 'deny', reason: 'no' }
+  })
+  on('tool.call', () => new Promise(r => { it.finish = r }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  return it
+}
+
+for (const [tool, input, state] of [
+  ['Read', { file_path: '/a' }, 'reading'],
+  ['WebSearch', { query: 'a' }, 'searching'],
+  ['mcp__firecrawl__firecrawl_scrape', { url: 'a' }, 'searching'],
+  ['Agent', { description: 'a', prompt: 'a' }, 'delegating'],
+  ['Edit', { file_path: '/a', old_string: 'a', new_string: 'b' }, 'working'],
+] as const) {
+  test(`${tool} has her ${state}`, async ($, on) => {
+    const it = await session($, on)
+    await $.turn.start({ text: 'go', turnId: 't1' })
+    const call = $.tool.call({ tool, ...input } as any)
+    await it.until(state)
+    it.finish({ result: {} })
+    await call
+    expect(it.last().state).toBe('thinking')
+  })
+}
+
+test('in plan mode she plans instead of thinking', async ($, on) => {
+  const it = await session($, on)
+  it.mode = 'plan'
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  expect(it.last().state).toBe('planning')
+})
+
+test('subagents keep her busy after the reply, until the last one is done', async ($, on) => {
+  const it = await session($, on)
+  const turn = { answer: '', durationMs: 5, isAborted: false, reason: 'answer' as const }
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  await $.turn.start({ text: 'a', turnId: 'a1', agentId: 'a' })
+  await $.turn.start({ text: 'b', turnId: 'b1', agentId: 'b' })
+  expect(it.last().state).toBe('thinking')
+  await $.turn.complete({ ...turn, turnId: 't1' })
+  expect(it.last().state).toBe('delegating')
+  await $.turn.complete({ ...turn, turnId: 'a1', agentId: 'a' })
+  expect(it.last().state).toBe('delegating')
+  await $.turn.complete({ ...turn, turnId: 'b1', agentId: 'b' })
+  expect(it.last().state).toBe('idle')
+})
+
+test('she squeezes paper while the conversation is compacted, not when that is done ahead of time', async ($, on) => {
+  const it = await session($, on)
+  const ahead = $.session.compact({ trigger: 'precompute', messages: [{ role: 'user', text: 'hi', toolUses: [] }] } as any)
+  for (let i = 0; i < 5; i++) await new Promise(r => setTimeout(r, 5))
+  expect(it.last().state).toBe('idle')
+  it.finish({ skip: 'test' })
+  await ahead
+  const now = $.session.compact({ trigger: 'manual', messages: [{ role: 'user', text: 'hi', toolUses: [] }] } as any)
+  await it.until('compacting')
+  it.finish({ skip: 'test' })
+  await now
+  expect(it.last().state).toBe('idle')
+})
+
+for (const [reason, gesture] of [['aborted', 'startle'], ['error', 'slump']] as const) {
+  test(`a turn that ends with "${reason}" gets a ${gesture}, and she does not talk or go on thinking`, async ($, on) => {
+    const it = await session($, on)
+    await $.turn.start({ text: 'go', turnId: 't1' })
+    const call = $.tool.call({ tool: 'Bash', command: 'ls' })
+    await it.until('working')
+    await $.turn.complete({ answer: '', durationMs: 5, isAborted: reason === 'aborted', turnId: 't1', reason })
+    it.finish({ result: 'stopped', isError: false })
+    await call
+    expect(it.last().gesture.name).toBe(gesture)
+    expect(it.last().state).toBe('idle')
+    expect(it.states().includes('speaking')).toBe(false)
+  })
+}
+
+test('a "no" to an approval gets a shrug, not the head shake of a failure', async ($, on) => {
+  const it = await session($, on)
+  it.asks = true
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  const call = $.tool.call({ tool: 'Bash', command: 'ls' })
+  await it.until('working')
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
+  it.finish(undefined)
+  await call
+  expect(it.last().gesture.name).toBe('shrug')
+  await $.turn.complete({ answer: '', durationMs: 5, isAborted: true, turnId: 't1', reason: 'aborted' })
+  expect(it.gestures().includes('startle')).toBe(false)
+  expect(it.gestures().includes('shake')).toBe(false)
+})
+
+test('a finished background task has her perk up, and the end of the session gets a goodbye', async ($, on) => {
+  const it = await session($, on)
+  await $.prompt.submit({ text: 'done', wait: false, isMeta: true, origin: { kind: 'task-notification' } })
+  expect(it.last().gesture.name).toBe('perk')
+  await $.session.end({ reason: 'clear', sessionId: 's', resume: { id: 's' } } as any)
+  expect(it.gestures().includes('bye')).toBe(false)
+  await $.session.end({ reason: 'prompt_input_exit', sessionId: 's', resume: { id: 's' } } as any)
+  expect(it.last().gesture.name).toBe('bye')
+})
 
 test('a finished reply is handed over to be read aloud, and a new turn hushes it', async ($, on) => {
   const writes: string[] = []
