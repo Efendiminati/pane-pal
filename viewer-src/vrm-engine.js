@@ -20,7 +20,9 @@ const GESTURE_FACES = {
 };
 
 // Textures a model brings to swap in, by the name its materials give them, and when to wear them
-const SWAPS = { withoutLipstick: (s) => !s.lipstick_on, firstOutfit: (s) => s.outfit === 'v1' };
+const SWAPS = { withoutLipstick: (s) => !s.lipstick_on, firstOutfit: (s) => s.outfit === 'v1', christmas: (s) => s.outfit === 'christmas' };
+
+const HAT_ROOM = { up: 0.05, back: 1.1 };
 
 export const DEFAULT_SETTINGS = {
   default_model: '',
@@ -47,7 +49,7 @@ export const DEFAULT_SETTINGS = {
   blush: 35, // on her cheeks, percent
   cross_on: true, // the bundled models' pendant
   lipstick_on: true, // a face texture without it comes with the model
-  outfit: 'v2', // 'v1' = the clothes of her first version, also textures in the model
+  outfit: 'v2', // 'v1' = the clothes of her first version, 'christmas' = Santa hat and red jumper; all in the model
   ascii: false, // drawn with terminal characters
   ascii_detail: 34, // rows of characters
   idle_breathing: true,
@@ -426,14 +428,18 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   if (container) ro.observe(container);
   resize();
 
+  // A model can bring the Christmas outfit as meshes whose names start with Xmas_
+  const festive = () => settings.outfit === 'christmas' && [...trackedMeshes.keys()].some((key) => key.startsWith('Xmas_'));
+
   function applyCameraFraming() {
-    const targetY = baseFrameTarget.y + settings.camera_y_offset;
+    const hat = festive(); // a bit higher and further back, so the tall hat fits
+    const targetY = baseFrameTarget.y + settings.camera_y_offset + (hat ? HAT_ROOM.up : 0);
     const yaw = THREE.MathUtils.degToRad(settings.camera_yaw);
     const tilt = THREE.MathUtils.degToRad(settings.camera_tilt);
     const side = settings.camera_x_offset;
     const x = baseFrameTarget.x + Math.cos(yaw) * side;
     const z = baseFrameTarget.z - Math.sin(yaw) * side;
-    const d = settings.camera_distance;
+    const d = settings.camera_distance * (hat ? HAT_ROOM.back : 1);
     controls.target.set(x, targetY, z);
     camera.position.set(
       x + Math.sin(yaw) * Math.cos(tilt) * d,
@@ -576,19 +582,20 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       }
     }
 
+    const christmas = festive();
     for (const [key, entry] of trackedMeshes.entries()) {
-      const off = hiddenSet.has(key) || (!settings.cross_on && key.startsWith('Cross_Pendant'));
+      const off = hiddenSet.has(key) || (key.startsWith('Xmas_') && !christmas)
+        || (key.startsWith('Cross_Pendant') && (!settings.cross_on || christmas)); // the bell hangs in its place
       entry.mesh.visible = off ? false : entry.origVisible;
     }
 
     for (const { instances } of trackedMaterials.values()) {
       for (const { mat } of instances) {
-        for (const [name, wanted] of Object.entries(SWAPS)) {
-          const spare = spares.get(mat.userData[name]);
-          if (!spare) continue;
-          if (!painted.has(mat)) painted.set(mat, mat.map);
-          mat.map = mat.shadeMultiplyTexture = wanted(settings) ? spare : painted.get(mat);
-        }
+        const own = Object.keys(SWAPS).filter((name) => spares.has(mat.userData[name]));
+        if (!own.length) continue;
+        if (!painted.has(mat)) painted.set(mat, mat.map);
+        const worn = own.find((name) => SWAPS[name](settings));
+        mat.map = mat.shadeMultiplyTexture = worn ? spares.get(mat.userData[worn]) : painted.get(mat);
       }
     }
   }
@@ -1706,7 +1713,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       if (patch.idle_sleep_snore === false) snoreSynth.stop();
       if (patch.default_expression) manualExpr = patch.default_expression;
       if (['appearance_overrides', 'cross_on', 'lipstick_on', 'outfit'].some((k) => patch[k] !== undefined)) applyAppearanceOverrides();
-      if (reframe) applyCameraFraming();
+      if (reframe || patch.outfit !== undefined) applyCameraFraming();
     },
     getAppearanceInfo,
     getSettings() {
