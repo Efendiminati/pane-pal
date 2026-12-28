@@ -1,5 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
+// @ts-ignore plain JavaScript, no types
+import { gestureOf, moodOf } from '../viewer-src/mood.js'
+
 declare const setTimeout: (run: (value?: unknown) => void, ms: number) => unknown
 
 test('the state file follows the session', async ($, on) => {
@@ -18,6 +21,65 @@ test('the state file follows the session', async ($, on) => {
   expect(writes.some(w => w.includes('"state":"working"'))).toBe(true)
   expect(writes.at(-1)).toContain('"state":"thinking"')
 })
+
+test('she waves at a new session, nods at a message, listens while Claude waits and shakes her head at a failure', async ($, on) => {
+  const writes: string[] = []
+  const last = () => JSON.parse(writes.at(-1)!)
+  let answer = () => {}
+  let isFailing = false
+  on('command.register', () => ({ value: { command: 'companion' } }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+  on('process.spawn', async function* () { return { value: { code: 0, signal: null } } })
+  on('fs.write', (_, e) => { writes.push(e.text); return { value: undefined } })
+  on('clock.every', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.state', (_, e) => ({ status: e.status }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('tool.call', async () => {
+    if (isFailing) return { result: 'no', isError: true }
+    await new Promise<void>(r => { answer = r })
+    return { result: {} }
+  })
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(last().gesture.name).toBe('wave')
+
+  await $.prompt.submit({ text: 'a task is done', wait: false, origin: { kind: 'task-notification' } })
+  expect(last().gesture.name).toBe('wave')
+  await $.prompt.submit({ text: 'hi', wait: false, origin: { kind: 'composer' } })
+  expect(last().gesture.name).toBe('nod')
+
+  const asked = $.tool.call({ tool: 'Bash', command: 'ls' })
+  for (let i = 0; i < 50 && last().state !== 'working'; i++) await new Promise(r => setTimeout(r, 5))
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
+  expect(last().state).toBe('listening')
+  await $.session.state({ status: 'busy' })
+  expect(last().state).toBe('working')
+  answer()
+  await asked
+  expect(last().state).toBe('thinking')
+
+  isFailing = true
+  await $.tool.call({ tool: 'Bash', command: 'false' })
+  const failed = JSON.parse(writes.find(w => w.includes('"shake"'))!)
+  expect(failed.reaction.name).toBe('sad')
+})
+
+for (const [reply, gesture] of [
+  ['Sorry, my mistake. I broke the build.', 'bow'],
+  ['Özür dilerim, yanlış dosyayı sildim.', 'bow'],
+  ['Awesome, all tests pass now!', 'cheer'],
+  ['Harika, bütün testler geçti!', 'cheer'],
+  ['The build failed on line 3.', null],
+  ['No need to be sorry about it.', null],
+  ['No need to apologize!', null],
+  ['Özür dilemene gerek yok.', null],
+  ['I moved the function to its own file.', null],
+] as const) {
+  test(`"${reply}" gets ${gesture ?? 'no gesture'}`, () => {
+    expect(gestureOf(reply, moodOf(reply).emotion)).toBe(gesture)
+  })
+}
 
 test('a finished reply is handed over to be read aloud, and a new turn hushes it', async ($, on) => {
   const writes: string[] = []

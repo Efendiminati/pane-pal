@@ -10,14 +10,19 @@ A little 3D anime companion for [Claude Code](https://code.claude.com). She sits
 
 | Claude is… | She… |
 |---|---|
+| starting a session | waves |
+| getting your message | nods |
 | starting a turn | thinks, hand on chin, "…" dots |
 | reading files or searching (`Read`, `Grep`, `Glob`, web) | thinks |
 | editing or running commands (`Edit`, `Write`, `Bash`, …) | types |
 | done with a reply | reads the reply aloud (or just talks for a few seconds with reading off) |
-| waiting on you | idles with a bored, half-lidded face |
+| asking for an approval or an answer | listens: leans in, hands together, a small smile |
+| giving good news | cheers |
+| apologizing | bows |
+| idle | gets a bored, half-lidded face |
 | left alone for 3 minutes | falls asleep (Zzz) |
 | up between midnight and 6 | tired: a faint sleepy smile, heavy eyes with soft shadows under them, slumped shoulders, yawns, nods off for a moment |
-| hitting a failed command | looks sad for a moment |
+| hitting a failed command | shakes her head and looks sad for a moment |
 
 Subagent activity is ignored; only the main conversation moves her. The mod only observes tool calls and never blocks one.
 
@@ -49,7 +54,7 @@ In the desktop app the window opens by itself at session start. The small "panep
 
 *`/companion girl`*
 
-There she is drawn with text characters instead, and moves with the same moods. `/companion` picks what a terminal session shows, and the choice is remembered:
+There she is drawn with text characters instead, and moves with the same moods, without the listening pose and the gestures (wave, nod, head shake, bow, cheer). `/companion` picks what a terminal session shows, and the choice is remembered:
 
 | Command | What you get |
 |---|---|

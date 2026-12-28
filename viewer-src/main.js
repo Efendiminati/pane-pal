@@ -1,6 +1,6 @@
 // The pane-pal window: hermes-avatar's live VRM engine, driven by the state the mod writes and the settings page.
 import { createVrmEngine } from './vrm-engine.js';
-import { firstTwo, moodOf, shortVersion } from './mood.js';
+import { firstTwo, gestureOf, moodOf, shortVersion } from './mood.js';
 import { createSpeaker } from './speech.js';
 
 const canvas = document.getElementById('c');
@@ -21,6 +21,7 @@ let talking = false;
 let replyId = 0; // hushing or a newer reply makes older ones give up
 let lastTs = 0;
 let lastReactionTs = 0;
+let lastGestureTs = 0;
 let lastSayTs = openedAt; // a reply from before the window opened stays unread
 let lastHushTs = 0;
 let lastAction = 0;
@@ -47,6 +48,12 @@ function feel({ emotion, intensity = 1 }) {
   }
 }
 
+function answer(text, found) {
+  feel(found);
+  const gesture = gestureOf(text, found.emotion);
+  if (gesture) engine.cueGesture(gesture);
+}
+
 async function digest(text, retold = {}) {
   const found = settings.reader === 'ollama' ? JSON.parse(await api().digest(text)) : retold;
   return { ...moodOf(text), speech: shortVersion(text), ...found };
@@ -57,7 +64,7 @@ async function reply({ text, speech, emotion }) {
   const mine = replyId;
   const smart = settings.speak && settings.reading === 'summary';
   const reading = smart || settings.emotions ? digest(text, speech ? { speech, emotion } : {}) : null;
-  if (settings.emotions) void reading.then(d => { if (mine === replyId) feel(d); });
+  if (settings.emotions) void reading.then(d => { if (mine === replyId) answer(text, d); });
   if (!settings.speak) return;
   if (settings.reading === 'first') return speak(firstTwo(text));
   if (!smart) return speak(text);
@@ -105,7 +112,7 @@ const actions = {
   tired: () => engine.previewTired(),
   say: text => { hush(); speak(text); },
   hush,
-  feel: async text => feel(await digest(text)),
+  feel: async text => answer(text, await digest(text)),
   async animation({ name, loop }) {
     const file = await fetch(`${files}/animations/${encodeURIComponent(name)}`);
     if (!file.ok) throw new Error('the file is gone');
@@ -140,6 +147,11 @@ async function poll() {
         lastReactionTs = s.reaction.ts;
         engine.triggerReaction(s.reaction.name, s.reaction.ms || 2500, 0.8);
       }
+    }
+    if (s.gesture && s.gesture.ts > lastGestureTs && shownModel !== null) {
+      lastGestureTs = s.gesture.ts;
+      // The wave of a new session waits for her to load, but an old one stays unmade.
+      if (Date.now() - s.gesture.ts < 20000) engine.cueGesture(s.gesture.name);
     }
     if (s.say && s.say.ts > lastSayTs) { lastSayTs = s.say.ts; void reply(s.say); }
   } catch { /* the window is starting or closing */ }

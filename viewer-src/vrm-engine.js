@@ -46,6 +46,12 @@ export const DEFAULT_SETTINGS = {
   anim_thinking: true,
   anim_working: true,
   anim_speaking: true,
+  anim_listening: true,
+  anim_wave: true,
+  anim_nod: true,
+  anim_shake: true,
+  anim_bow: true,
+  anim_cheer: true,
   anim_glance: true,
   anim_look_around: true,
   anim_tilt: true,
@@ -263,7 +269,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       currentAction = null;
     }
     const dur =
-      clean === 'nod' ? 1400 : clean === 'shake' ? 1500 : clean === 'bow' ? 2100 : durationMs;
+      clean === 'nod' ? 1400 : clean === 'shake' ? 1500 : clean === 'bow' ? 2100 : clean === 'wave' ? 2900 : durationMs;
     activeGesture = { name: clean, startedAt: performance.now(), durationMs: dur };
     setActiveAnim(clean);
   }
@@ -633,7 +639,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     'spineX', 'spineY', 'spineZ', 'chestX', 'chestY', 'chestZ',
     'neckX', 'neckY', 'neckZ', 'headX', 'headY', 'headZ',
     'lShZ', 'rShZ', 'lUpX', 'lUpY', 'lUpZ', 'rUpX', 'rUpY', 'rUpZ',
-    'lLoX', 'lLoY', 'lLoZ', 'rLoX', 'rLoY', 'rLoZ', 'lHandX', 'lHandZ', 'rHandX', 'rHandZ',
+    'lLoX', 'lLoY', 'lLoZ', 'rLoX', 'rLoY', 'rLoZ', 'lHandX', 'lHandZ', 'rHandX', 'rHandY', 'rHandZ',
     'lCurl', 'rCurl', // finger curl 0 = flat .. 1 = fist
   ];
   const IDLE_ACTIONS = ['glance', 'tilt', 'stretch', 'shift', 'hands', 'look_around'];
@@ -1098,10 +1104,26 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
         gestureEnv = env;
         const g = activeGesture.name;
         if (g === 'wave') {
-          mix('rUpZ', -0.75, env);
-          mix('rUpX', -0.35, env);
-          P.rLoZ = Math.sin(p * Math.PI * 6) * 0.42 * env;
-          P.neckZ += -0.09 * env;
+          // Elbow low, forearm up beside her face, palm out; the hand trails the arm like a loose wrist
+          const age = gElapsed / 1000;
+          const up = envelope(age, activeGesture.durationMs / 1000, 0.5, 0.6);
+          const swing = envelope(age - 0.3, activeGesture.durationMs / 1000 - 0.6, 0.35, 0.5);
+          const beat = age * 11.5;
+          mix('rUpZ', 1.1, up);
+          mix('rUpX', 0.3 * ARM_FWD, up);
+          mix('rUpY', 0.3 * R_INWARD, up);
+          P.rUpY += 1.2 * Math.sin(Math.PI * up) * R_INWARD; // comes up in front of her, not out to the side
+          mix('rLoY', 0, up);
+          mix('rLoX', -1.45, up);
+          mix('rLoZ', -2.62 + Math.sin(beat) * 0.24 * swing, up);
+          mix('rHandZ', 0, up);
+          mix('rHandY', Math.sin(beat - 0.9) * 0.28 * swing, up);
+          mix('rCurl', 0.04, up);
+          P.rShZ += -0.06 * up;
+          P.neckZ += (-0.11 + Math.sin(beat * 0.5) * 0.025 * swing) * up;
+          P.headX += -0.03 * up;
+          P.spineZ += (0.03 + Math.sin(beat * 0.5) * 0.012 * swing) * up;
+          gestureEnv = up;
         } else if (g === 'nod') {
           P.headX += Math.sin(p * Math.PI * 4) * 0.22 * env;
         } else if (g === 'shake') {
@@ -1150,7 +1172,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     setRot(bone('leftLowerArm'), P.lLoX, P.lLoY, P.lLoZ, 'YZX');
     setRot(bone('rightLowerArm'), P.rLoX, P.rLoY, P.rLoZ, 'YZX');
     setRot(bone('leftHand'), P.lHandX, 0, P.lHandZ);
-    setRot(bone('rightHand'), P.rHandX, 0, P.rHandZ);
+    setRot(bone('rightHand'), P.rHandX, P.rHandY, P.rHandZ);
     curlHand(bone, 'left', P.lCurl, t);
     curlHand(bone, 'right', P.rCurl, t);
   }
@@ -1168,7 +1190,10 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     } else {
       reactionExpr = null;
       if (manualExpr === 'neutral') {
-        if (agentState === 'listening') {
+        if (activeGesture?.name === 'wave') {
+          activeExpr = 'happy';
+          activeGoal = 0.6 * gestureEnv;
+        } else if (agentState === 'listening') {
           activeExpr = 'happy';
           activeGoal = 0.14 + Math.min(1, Math.max(0, listeningLevel)) * 0.14;
         } else if (agentState === 'working') {
@@ -1521,6 +1546,10 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     },
     playVrmaBuffer,
     playGesture,
+    /** A gesture for something Claude did: only if that move is on, and never over an animation that plays. */
+    cueGesture(name) {
+      if (settings[`anim_${name}`] !== false && !currentAction) playGesture(name);
+    },
     /** Starts one idle move now: glance, tilt, stretch, shift, hands or look_around. */
     fidget(name, side = 1) {
       if (!IDLE_ACTIONS.includes(name)) return;

@@ -66,6 +66,7 @@ DEFAULTS = {
     "idle_bored_face": True, "tired_nights": True, "vfx_enabled": True, "look_at_cursor": True, "click_interactions": True,
     "idle_sleep_enabled": True, "idle_sleep_delay_s": 180, "idle_sleep_snore": False,
     "anim_wake": False, "anim_thinking": True, "anim_working": True, "anim_speaking": True,
+    "anim_listening": True, "anim_wave": True, "anim_nod": True, "anim_shake": True, "anim_bow": True, "anim_cheer": True,
     "anim_glance": True, "anim_look_around": True, "anim_tilt": True, "anim_stretch": True,
     "anim_shift": True, "anim_hands": True,
     "default_expression": "neutral",
