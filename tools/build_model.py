@@ -635,6 +635,7 @@ def main(source, target, thumbnail=None):
     line = light(pixels(src.image("Face_00")))  # the mouth is a dark line drawn on the texture
     rows, cols = np.mgrid[0:1024, 0:1024]
     dark = (line < 0.72) & (abs(cols - 512) < 90) & (rows > 700) & (rows < 860)
+    bare_px = face_px
     face_px = paint_lips(face_px, face_at, front, face_at[dark][:, 1].mean())
     for name, times in (("Tops_01_CLOTH", 2), ("Bottoms_01_CLOTH", 1)):
         parts[name].close_seams()
@@ -653,6 +654,7 @@ def main(source, target, thumbnail=None):
     }
     for image in j["images"][:-1]:  # the last one is the thumbnail
         out.picture(image["name"], pictures[image["name"]], 88 if image["name"].endswith("nml") else 91)
+    bare = out.picture("Face_00_bare", bare_px, 91)
     if thumbnail:
         out.picture("Thumbnail", Image.open(thumbnail).convert("RGB"))
 
@@ -663,6 +665,8 @@ def main(source, target, thumbnail=None):
         mtoon, kind = m["extensions"]["VRMC_materials_mtoon"], m["name"][:4]
         if m["name"].startswith(("Body", "Face_00", "Hair", "Tops", "Bott", "Shoe")):
             mtoon["shadeColorFactor"] = linear(rgb(shade[kind])).tolist()
+        if m["name"] == "Face_00_SKIN":
+            m["extras"] = {"withoutLipstick": len(j["images"]) - 1}  # the texture the window swaps in, added below
         if kind in rim:
             mtoon |= {"parametricRimColorFactor": linear(rgb(rim[kind][0])).tolist(), "parametricRimFresnelPowerFactor": 4, "parametricRimLiftFactor": rim[kind][1]}
         if m["name"] == "Hair_00_HAIR":
@@ -717,7 +721,7 @@ def main(source, target, thumbnail=None):
     vrm["meta"].pop("thumbnailImage", None)
     if thumbnail:
         vrm["meta"]["thumbnailImage"] = len(out.images) - 1
-    j["textures"] = [{"sampler": 0, "source": t["source"]} for t in j["textures"][:len(j["images"]) - 1]]
+    j["textures"] = [{"sampler": 0, "source": t["source"]} for t in j["textures"][:len(j["images"]) - 1]] + [{"sampler": 0, "source": bare}]
     j["samplers"] = [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}]
     j["images"], j["accessors"], j["bufferViews"] = out.images, out.accessors, out.views
     j["buffers"] = [{"byteLength": len(out.data)}]
