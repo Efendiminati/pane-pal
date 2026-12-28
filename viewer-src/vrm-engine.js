@@ -42,6 +42,8 @@ export const DEFAULT_SETTINGS = {
   camera_fov: 28,
   blush_on: true,
   blush: 35, // on her cheeks, percent
+  cross_on: true, // the bundled models' pendant
+  lipstick_on: true, // a face texture without it comes with the model
   ascii: false, // drawn with terminal characters
   ascii_detail: 34, // rows of characters
   idle_breathing: true,
@@ -174,6 +176,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   const blush = createBlush(scene);
   const props = createProps(scene);
   let currentModelLabel = '';
+  let bareLips = null; // the face texture without lipstick, for models that bring one
   const trackedMaterials = new Map();
   const trackedMeshes = new Map();
   const baseFrameTarget = new THREE.Vector3(0, 1.35, 0);
@@ -569,11 +572,28 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     }
 
     for (const [key, entry] of trackedMeshes.entries()) {
-      entry.mesh.visible = hiddenSet.has(key) ? false : entry.origVisible;
+      const off = hiddenSet.has(key) || (!settings.cross_on && key.startsWith('Cross_Pendant'));
+      entry.mesh.visible = off ? false : entry.origVisible;
+    }
+
+    for (const { instances } of bareLips ? trackedMaterials.values() : []) {
+      for (const { mat } of instances) {
+        if (mat.userData.withoutLipstick === undefined) continue;
+        bareLips.painted ??= mat.map;
+        mat.map = mat.shadeMultiplyTexture = settings.lipstick_on ? bareLips.painted : bareLips.texture;
+      }
     }
   }
 
-  function mountGltf(gltf, label) {
+  async function findBareLips(gltf) {
+    const at = gltf.parser.json.materials?.find((m) => m.extras?.withoutLipstick !== undefined)?.extras.withoutLipstick;
+    if (at === undefined) return null;
+    const texture = await gltf.parser.getDependency('texture', at);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    return { texture };
+  }
+
+  function mountGltf(gltf, label, lips) {
     const vrm = gltf.userData.vrm;
     if (!vrm) throw new Error('File is not a valid VRM');
 
@@ -584,7 +604,10 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     if (currentVrm) {
       scene.remove(currentVrm.scene);
       VRMUtils.deepDispose(currentVrm.scene);
+      bareLips?.texture.dispose();
+      bareLips?.painted?.dispose();
     }
+    bareLips = lips;
 
     vrm.scene.traverse((obj) => {
       obj.frustumCulled = false;
@@ -621,8 +644,9 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     onStatus?.('loading', `Loading ${label}...`);
     try {
       const gltf = await loader.loadAsync(url);
+      const lips = await findBareLips(gltf);
       if (disposed) return null;
-      return mountGltf(gltf, label);
+      return mountGltf(gltf, label, lips);
     } catch (err) {
       console.error('[hermes-avatar] VRM load error:', err);
       onStatus?.('error', `Load failed: ${err.message}`);
@@ -636,8 +660,9 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       const gltf = await new Promise((resolve, reject) => {
         loader.parse(buffer, '', resolve, reject);
       });
+      const lips = await findBareLips(gltf);
       if (disposed) return null;
-      return mountGltf(gltf, label);
+      return mountGltf(gltf, label, lips);
     } catch (err) {
       console.error('[hermes-avatar] VRM parse error:', err);
       onStatus?.('error', `Load failed: ${err.message}`);
@@ -1667,7 +1692,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       if (patch.idle_sleep_enabled === false && !forcedSleep) wakeUp();
       if (patch.idle_sleep_snore === false) snoreSynth.stop();
       if (patch.default_expression) manualExpr = patch.default_expression;
-      if (patch.appearance_overrides !== undefined) applyAppearanceOverrides();
+      if (['appearance_overrides', 'cross_on', 'lipstick_on'].some((k) => patch[k] !== undefined)) applyAppearanceOverrides();
       if (reframe) applyCameraFraming();
     },
     getAppearanceInfo,
