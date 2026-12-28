@@ -58,7 +58,7 @@ DEFAULTS = {
     "light_turn": 31, "light_height": 43, "light_strength": 1.45, "light_color": "#ffffff",
     "rim_turn": -138, "rim_strength": 0.65, "rim_color": "#8fb3ff",  # from behind her
     "fill_strength": 1.15, "fill_color": "#eef4ff",  # from all around
-    "blush": 35,  # on her cheeks, percent; deeper when she is happy
+    "blush_on": True, "blush": 35,  # on her cheeks, percent; deeper when she is happy
     "ascii": False, "ascii_detail": 34,  # drawn out of characters, this many lines tall
     "camera_distance": 1.9, "camera_y_offset": -0.1, "camera_x_offset": 0.0,
     "camera_yaw": 0, "camera_tilt": 0, "camera_fov": 28,
