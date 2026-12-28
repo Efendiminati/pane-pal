@@ -12,9 +12,15 @@ A little 3D anime companion for [Claude Code](https://code.claude.com). She sits
 |---|---|
 | starting a session | waves |
 | getting your message | nods |
+| woken by a finished background task | perks up and looks over |
 | starting a turn | thinks, hand on chin, "…" dots |
-| reading files or searching (`Read`, `Grep`, `Glob`, web) | thinks |
+| in plan mode | writes on a clipboard, pencil to her chin when she ponders |
+| reading or searching files (`Read`, `Grep`, `Glob`, …) | reads a book |
+| searching the web | shades her eyes and looks into the distance |
 | editing or running commands (`Edit`, `Write`, `Bash`, …) | types |
+| still running the same command after 20 seconds | waits with crossed arms and checks her wrist |
+| running subagents | hands out sheets of paper, until the last one is done |
+| compacting the conversation | squeezes a big ball of paper until it is tiny |
 | done with a reply | reads the reply aloud (or just talks for a few seconds with reading off) |
 | asking for an approval or an answer | listens: leans in, hands together, a small smile |
 | giving good news | cheers |
@@ -23,8 +29,12 @@ A little 3D anime companion for [Claude Code](https://code.claude.com). She sits
 | left alone for 3 minutes | falls asleep (Zzz) |
 | up between midnight and 6 | tired: a faint sleepy smile, heavy eyes with soft shadows under them, slumped shoulders, yawns, nods off for a moment |
 | hitting a failed command | shakes her head and looks sad for a moment |
+| told "no" at an approval | shrugs |
+| stopped by you | startles, hands up |
+| cut off by an error | slumps |
+| done with the session | waves goodbye |
 
-Subagent activity is ignored; only the main conversation moves her. The mod only observes tool calls and never blocks one.
+What a subagent does is ignored, only that it is at work shows; the main conversation moves her. The mod only observes tool calls and never blocks one.
 
 ## Install
 
@@ -54,7 +64,7 @@ In the desktop app the window opens by itself at session start. The small "panep
 
 *`/companion girl`*
 
-There she is drawn with text characters instead, and moves with the same moods, without the listening pose and the gestures (wave, nod, head shake, bow, cheer). `/companion` picks what a terminal session shows, and the choice is remembered:
+There she is drawn with text characters instead, and moves with the same moods, only fewer of them: reading, searching and planning look like thinking, the other work like typing, and there are no gestures. `/companion` picks what a terminal session shows, and the choice is remembered:
 
 | Command | What you get |
 |---|---|
