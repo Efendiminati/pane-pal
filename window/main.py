@@ -8,19 +8,24 @@ One window per machine: a second launch exits at once, unless its files are newe
 """
 import base64
 import ctypes
+import glob
 import http.server
 import importlib.util
+import io
 import json
 import math
 import os
 import re
 import secrets
+import shutil
 import socket
+import subprocess
 import sys
 import threading
 import time
 import urllib.parse
 import urllib.request
+import wave
 from ctypes import wintypes
 
 # Speech has to start without a click on the page first.
@@ -86,6 +91,7 @@ DEFAULTS = {
     "voice_tr": "tr-TR-EmelNeural", "voice_en": "en-US-EmmaMultilingualNeural",
     "local": False,  # Supertonic voices, made on this computer; used before the online ones
     "local_voice_tr": "F5", "local_voice_en": "F5",
+    "azelma": False,  # Pocket TTS's azelma, made on this computer; used before all others
     "volume": 90,
     "rate": 100,
     "pitch": 0.0,  # semitones
@@ -342,22 +348,108 @@ class LocalVoices:
 
     def say(self, text, lang, voice, pitch):
         """MP3 bytes. Spoken slower and played faster (or the reverse), which moves only the pitch."""
-        import io
-
         import numpy
         import soundfile
 
         engine = self.load()
         ratio = 2 ** (pitch / 12)
         with self.lock:
-            wave, _ = engine.synthesize(text, voice_style=engine.get_voice_style(voice_name=voice), lang=lang,
-                                        speed=max(0.7, min(2.0, 1.05 / ratio)))
-        wave = numpy.asarray(wave).squeeze()
+            sound, _ = engine.synthesize(text, voice_style=engine.get_voice_style(voice_name=voice), lang=lang,
+                                         speed=max(0.7, min(2.0, 1.05 / ratio)))
+        sound = numpy.asarray(sound).squeeze()
         if pitch:
-            wave = numpy.interp(numpy.arange(0, len(wave) - 1, ratio), numpy.arange(len(wave)), wave)
+            sound = numpy.interp(numpy.arange(0, len(sound) - 1, ratio), numpy.arange(len(sound)), sound)
         out = io.BytesIO()
-        soundfile.write(out, wave, engine.sample_rate, format="MP3")
+        soundfile.write(out, sound, engine.sample_rate, format="MP3")
         return out.getvalue()
+
+
+class Azelma:
+    """Azelma, a voice of Kyutai's Pocket TTS, from one local server per language.
+
+    Hermes Avatar runs the same two on the same ports, so whichever app comes first serves both.
+    Kyutai has no Turkish model: that one is alperiox/pocket-tts-turkish, speaking with her recording.
+    """
+
+    SERVERS = {
+        "en": (8766, "--language", "english_2026-04", "--default-voice", "azelma"),
+        "tr": (8767, "--config",
+               "hf://alperiox/pocket-tts-turkish/turkish_6l.yaml@13d9b4ad051ce9d5ef5bfb8af9724be01ad2fd31",
+               "--default-voice", "hf://kyutai/tts-voices/vctk/p303_023_enhanced.wav"),
+    }
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.started = {}  # language: (process, when)
+
+    @staticmethod
+    def program():
+        """pocket-tts on the PATH, or the one Hermes Avatar brought."""
+        avatar = os.path.join(os.environ.get("LOCALAPPDATA", ""), "hermes", "plugins", "hermes-avatar")
+        return shutil.which("pocket-tts") or next(
+            glob.iglob(os.path.join(avatar, "bin", "pocket-tts", "**", "pocket-tts.exe"), recursive=True), None)
+
+    def answers(self, lang):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.SERVERS[lang][0]}/health", timeout=1) as answer:
+                return answer.status == 200
+        except OSError:
+            return False
+
+    def prepare(self, lang):
+        """Starts the server unless one answers, and gives it 30 seconds. The first start downloads its model."""
+        if self.answers(lang):
+            return
+        with self.lock:
+            process, when = self.started.get(lang, (None, 0))
+            if not process or process.poll() is not None:
+                program = self.program()
+                if not program:
+                    raise RuntimeError("pocket-tts is not installed")
+                port, *model = self.SERVERS[lang]
+                process, when = subprocess.Popen(
+                    [program, "serve", "--host", "127.0.0.1", "--port", str(port), *model],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    creationflags=subprocess.CREATE_NO_WINDOW), time.monotonic()
+                self.started[lang] = process, when
+        while time.monotonic() < when + 30 and process.poll() is None:
+            if self.answers(lang):
+                return
+            time.sleep(0.25)
+        if not self.answers(lang):
+            raise RuntimeError("still starting; the first time she downloads her model")
+
+    def say(self, text, lang, pitch):
+        """WAV bytes. A higher pitch plays them faster, which the page undoes: see sayAudio in speech.js."""
+        self.prepare(lang)
+        fields = {"text": lower_turkish(text)} if lang == "tr" else {"text": text, "voice_url": "azelma"}
+        edge = secrets.token_hex(16)
+        body = "".join(f'--{edge}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'
+                       for name, value in fields.items()) + f"--{edge}--\r\n"
+        request = urllib.request.Request(f"http://127.0.0.1:{self.SERVERS[lang][0]}/tts", body.encode(),
+                                         {"Content-Type": f"multipart/form-data; boundary={edge}"})
+        with urllib.request.urlopen(request, timeout=60) as answer, wave.open(io.BytesIO(answer.read())) as spoken:
+            shape, sound = spoken.getparams(), spoken.readframes(spoken.getnframes())
+        out = io.BytesIO()
+        with wave.open(out, "wb") as final:
+            final.setnchannels(shape.nchannels)
+            final.setsampwidth(shape.sampwidth)
+            final.setframerate(round(shape.framerate * 2 ** (pitch / 12)))
+            final.writeframes(sound)
+        return out.getvalue()
+
+    def close(self):
+        for process, _ in self.started.values():
+            process.kill()
+
+
+def lower_turkish(text):
+    """The Turkish model never saw "I" or "İ". "I" is "ı" only next to other Turkish letters: API keeps its i."""
+    def lower(word):
+        word = word[0].replace("İ", "i")
+        return (word.replace("I", "ı") if re.search("[ğĞşŞıçÇöÖüÜ]", word) else word).lower()
+
+    return re.sub(r"\w+", lower, text)
 
 
 class Chats:
@@ -672,6 +764,7 @@ class Api:
         self._action = {"id": 0}
         self._files = ""
         self._local = LocalVoices(self.note)
+        self._azelma = Azelma()
 
     def state(self):
         chats = self._chats.all()
@@ -689,7 +782,8 @@ class Api:
     def options(self):
         """What the settings page needs once: limits, choices and defaults."""
         return json.dumps({"ranges": RANGES, "choices": CHOICES, "defaults": DEFAULTS,
-                           "online_ready": has_package("edge_tts"), "local_ready": has_package("supertonic")})
+                           "online_ready": has_package("edge_tts"), "local_ready": has_package("supertonic"),
+                           "azelma_ready": bool(Azelma.program())})
 
     def ollama_models(self):
         """Takes a few seconds when Ollama is not running, so the page asks for it on its own."""
@@ -702,7 +796,11 @@ class Api:
         if (value := clean(key, value)) is not None:
             self._settings.update({key: value})
             if key == "local" and value:
-                self._try_local(self._local.prepare)  # so a download starts now, not at the first reply
+                self._try("Supertonic", self._local.prepare)  # so a download starts now, not at the first reply
+            if key == "azelma" and value:
+                for lang in Azelma.SERVERS:
+                    threading.Thread(target=self._try, args=("Azelma", lambda lang=lang: self._azelma.prepare(lang)),
+                                     daemon=True).start()
 
     def reset(self, keys):
         self._settings.update({k: DEFAULTS[k] for k in keys if k in DEFAULTS and k != "appearance"})
@@ -776,19 +874,24 @@ class Api:
     def note(self, text):
         self._note = str(text)[:200]
 
-    def _try_local(self, work):
+    def _try(self, voice, work):
         try:
             return work()
         except Exception as err:
-            self.note(f"Supertonic voice failed: {err}")
+            self.note(f"{voice} voice failed: {err}")
             return None
 
     def tts(self, text, lang):
-        """MP3 of the text as base64, or "" to use an installed voice."""
-        if self._settings["local"]:  # never falls back to the online voices: those send the text out
+        """MP3 or WAV of the text as base64, or "" to use an installed voice."""
+        # The voices made here never fall back to the online ones: those send the text out.
+        if self._settings["azelma"]:
+            sound = self._try("Azelma", lambda: self._azelma.say(text, lang, self._settings["pitch"]))
+            if sound or not self._settings["local"]:
+                return base64.b64encode(sound).decode() if sound else ""
+        if self._settings["local"]:
             voice = self._settings["local_voice_tr" if lang == "tr" else "local_voice_en"]
-            mp3 = self._try_local(lambda: self._local.prepare()
-                                  and self._local.say(text, lang, voice, self._settings["pitch"]))
+            mp3 = self._try("Supertonic", lambda: self._local.prepare()
+                            and self._local.say(text, lang, voice, self._settings["pitch"]))
             return base64.b64encode(mp3).decode() if mp3 else ""
         if not self._settings["online"]:
             return ""
@@ -911,6 +1014,7 @@ def main():
     window.events.closed += api._close_panel  # the settings window must not outlive her
     settings.update({"open": True})  # so the mod only asks Claude while someone is listening
     webview.start(http_server=True)
+    api._azelma.close()
     if guard.fileno() != -1:  # not when a newer window took over
         settings.update({"open": False})
 

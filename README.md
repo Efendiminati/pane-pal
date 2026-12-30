@@ -114,6 +114,8 @@ With several chats open, their replies are read one after the other. A new promp
 
 For better voices that stay on your computer, run `python -m pip install supertonic` and turn on "Use Supertonic voices". That downloads the [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) model once (about 400 MB, OpenRAIL license); it has ten voices and speaks Turkish and English.
 
+Azelma, a voice of Kyutai's [Pocket TTS](https://github.com/kyutai-labs/pocket-tts), speaks both languages on your computer too. Put the `pocket-tts` program on your PATH (with [Hermes Avatar](https://github.com/Efendiminati/hermes-avatar) installed, its copy is found) and turn on "Use azelma". Turkish comes from a [community model](https://huggingface.co/alperiox/pocket-tts-turkish). Each language runs as a small local server, on ports 8766 and 8767, that ends with her window; the first sentence waits a few seconds for it.
+
 Microsoft's online voices are the other choice: run `python -m pip install edge-tts` and turn on "Use Microsoft online voices". This is off by default because it sends the text of each reply to Microsoft.
 
 ### Emotions and what she reads
@@ -143,7 +145,7 @@ npx esbuild viewer-src/main.js --bundle --format=iife --minify --outfile=window/
 - **Stores:** the current state and the last reply of each session in `state-<id>.json` (removed after a day without use), plus your settings and any avatars or animations you add, all in the plugin's data folder on your computer.
 - **Sends to Claude:** with "A short retelling" on (the default), long replies go to Claude Haiku through Claude Code, on your own plan.
 - **Sends to Microsoft:** the text it reads aloud, only if you install `edge-tts` and turn on "Use Microsoft online voices".
-- **Downloads from Hugging Face:** the Supertonic model, once, only if you install `supertonic` and turn on "Use Supertonic voices". No text is sent.
+- **Downloads from Hugging Face:** the Supertonic model, once, only if you install `supertonic` and turn on "Use Supertonic voices"; azelma's models, once, only if you turn on "Use azelma". No text is sent.
 - **Ollama:** when used, only the copy on your own computer (`127.0.0.1:11434`).
 - **Local ports:** the window listens on `127.0.0.1` only, to serve its own files and to keep a single window open.
 

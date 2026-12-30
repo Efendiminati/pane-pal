@@ -82,10 +82,14 @@ export function createSpeaker({ engine, api, settings, onDone }) {
     });
   }
 
-  function sayAudio(mp3) {
+  function sayAudio(sound) {
     context ??= new AudioContext();
-    audio = new Audio(`data:audio/mpeg;base64,${mp3}`);
-    audio.playbackRate = settings().rate / 100;
+    // WAV is azelma, who cannot speak slower: main.py raises her pitch by speeding her up, and playing
+    // her that much slower gives the time back, because the browser keeps the pitch.
+    const wav = sound.startsWith('UklG');
+    const sped = wav ? 2 ** (settings().pitch / 12) : 1;
+    audio = new Audio(`data:audio/${wav ? 'wav' : 'mpeg'};base64,${sound}`);
+    audio.playbackRate = settings().rate / 100 / sped;
     if (!analyser) {
       analyser = context.createAnalyser();
       analyser.fftSize = 512;
@@ -107,7 +111,7 @@ export function createSpeaker({ engine, api, settings, onDone }) {
         analyser.smoothingTimeConstant = settings().lip_smoothing;
         analyser.getByteFrequencyData(bins);
         loudness.gain.value = settings().volume / 100;
-        audio.playbackRate = settings().rate / 100;
+        audio.playbackRate = settings().rate / 100 / sped;
         engine.setLipSync(mouthFrom(bins));
       }, 16);
       audio.onended = audio.onerror = finish;
@@ -135,14 +139,14 @@ export function createSpeaker({ engine, api, settings, onDone }) {
     const mine = run;
     api().note('');
     const parts = sentences(cleanText(raw, settings().strip_code));
-    const made = settings().local || settings().online; // audio from Python instead of an installed voice
+    const made = settings().azelma || settings().local || settings().online; // audio from Python instead of an installed voice
     const fetchPart = i => (made && i < parts.length ? api().tts(parts[i], languageFor(parts[i])) : Promise.resolve(''));
     let next = fetchPart(0);
     for (let i = 0; i < parts.length && mine === run; i++) {
-      const mp3 = await next;
+      const sound = await next;
       if (mine !== run) return;
       next = fetchPart(i + 1);
-      await within(parts[i], mp3 ? sayAudio(mp3) : sayInstalled(parts[i], languageFor(parts[i])));
+      await within(parts[i], sound ? sayAudio(sound) : sayInstalled(parts[i], languageFor(parts[i])));
     }
     if (mine === run) { stopCurrent = null; onDone(); }
   }
