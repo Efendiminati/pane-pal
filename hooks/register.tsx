@@ -7,10 +7,11 @@ import { girl, type Girl } from './girl'
 
 // pane-pal: launches a small always-on-top window (window/main.py, pywebview + WebView2) that runs
 // a live three.js VRM avatar, and tells it what Claude is doing, and what it answered, through a
-// state file it polls. In a terminal it can draw her, or Claude's creature, out of characters instead.
+// state file per session, which it polls. In a terminal it can draw her, or Claude's creature, out of characters instead.
 type Mood = 'idle' | 'thinking' | 'planning' | 'reading' | 'searching' | 'working' | 'waiting' | 'delegating' | 'compacting' | 'listening' | 'speaking'
 type Gesture = 'wave' | 'bye' | 'nod' | 'perk' | 'shake' | 'shrug' | 'startle' | 'slump'
 const SPEAK_MS = 3500
+const ALIVE_MS = 20_000 // while busy it writes at least this often, or the window takes it for gone
 const LONG_MS = 20_000 // a command that runs longer than this has her waiting for it
 const READING = new Set(['Read', 'Grep', 'Glob', 'ToolSearch', 'Skill', 'LS'])
 const WEB = /^(?:WebFetch|WebSearch|mcp__.*(?:search|scrape|crawl|browser).*)$/i
@@ -39,7 +40,9 @@ let shown: { requestId: string; columns: number; rows: number; cells: string } |
 let isOpen = false // whether her window is up, for the button in the desktop app
 let settlesAt = 0 // until then the window may still be opening or closing
 
-let statePath = ''
+let statePath = '' // names the plugin's data folder to the window
+let ownPath = '' // what this session tells the window; every session has its own file
+let writtenAt = 0
 let mood: Mood = 'idle'
 let moodSince = 0
 let activeTools = 0
@@ -113,12 +116,13 @@ let written: Promise<unknown> = Promise.resolve() // the write under way
 
 /** One write at a time, each with what is true by then: two at once could land in the wrong order. */
 async function writeState($: EngineInterface): Promise<void> {
-  if (statePath === '') return
+  if (ownPath === '') return
   const before = written
   let done = () => {}
   written = new Promise<void>(r => { done = r })
   await before
-  await $.fs.write(statePath, JSON.stringify({ state: mood, ts: Date.now(), reaction, gesture, say, hush })).catch(() => {}) // the next one says it all again
+  writtenAt = Date.now()
+  await $.fs.write(ownPath, JSON.stringify({ state: mood, ts: writtenAt, reaction, gesture, say, hush })).catch(() => {}) // the next one says it all again
   done()
 }
 
@@ -243,6 +247,7 @@ export const register: Register = on => {
     await $.command.register({ name: 'companion', description: 'Open the pane-pal avatar. In a terminal: creature, girl, girl through, window or off' })
     const env = await $.process.hookEnv()
     statePath = `${env.CLAUDE_PLUGIN_DATA}/state.json`
+    if (ownPath === '') ownPath = statePath.replace(/\.json$/, `-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.json`)
     mood = 'idle'
     moodSince = Date.now()
     // The desktop app starts one of these per session, so there the window itself waves, once per run of the app.
@@ -257,6 +262,7 @@ export const register: Register = on => {
       const lasted = Date.now() - moodSince
       if (mood === 'speaking' && lasted > SPEAK_MS) setMood($, between())
       if (mood === 'working' && lasted > LONG_MS) setMood($, 'waiting')
+      if (mood !== 'idle' && Date.now() - writtenAt > ALIVE_MS) void writeState($)
     })
     return started
   })

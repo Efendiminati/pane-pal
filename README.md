@@ -56,7 +56,7 @@ In the desktop app, where `/plugin` does not run: click + next to the prompt box
 
 Requirements (Windows): Python 3 with `pywebview` (`python -m pip install pywebview`) and the Microsoft Edge WebView2 runtime, which ships with Windows 11.
 
-In the desktop app the window opens by itself at session start. The small "panepal" button under the message box turns her off and on (dim while she is hidden); hidden, she stays away in new sessions too. `/companion` also brings her back. One window serves every open session, and a newer version replaces the one that is open.
+In the desktop app the window opens by itself at session start. The small "panepal" button under the message box turns her off and on (dim while she is hidden); hidden, she stays away in new sessions too. `/companion` also brings her back. One window serves every open session: she acts out the busy one you started last. A newer version replaces the one that is open.
 
 ## In the terminal
 
@@ -110,6 +110,8 @@ With the Claude desktop app she is attached to its window: she moves, minimizes 
 
 Replies are read with the voices installed in Windows, matched to the language of each sentence (English or Turkish); code blocks, tables and links are skipped. A sentence whose language has no installed voice is skipped, and the settings window says so. A new prompt cuts the reading short.
 
+With several chats open, their replies are read one after the other. A new prompt takes back only its own chat's reply; a click on her quiets them all.
+
 For better voices that stay on your computer, run `python -m pip install supertonic` and turn on "Use Supertonic voices". That downloads the [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) model once (about 400 MB, OpenRAIL license); it has ten voices and speaks Turkish and English.
 
 Microsoft's online voices are the other choice: run `python -m pip install edge-tts` and turn on "Use Microsoft online voices". This is off by default because it sends the text of each reply to Microsoft.
@@ -125,7 +127,7 @@ The Voice page sets what she reads:
 
 ## How it works
 
-Mods have no DOM or WebGL, so the avatar runs in its own window: `window/main.py` opens a frameless, transparent pywebview window that renders the VRM live with three.js and `@pixiv/three-vrm` (procedural animation: state blending, idle fidgets, bored face, sleep, optional wake yawn). The mod's hooks write the current state and the last reply to a small JSON file in the plugin's data folder, and the window reads it four times a second. Settings are kept beside it in `window.json`, uploaded models and animations in `models/` and `animations/`; the window serves those to its own pages on a loopback port behind a random path.
+Mods have no DOM or WebGL, so the avatar runs in its own window: `window/main.py` opens a frameless, transparent pywebview window that renders the VRM live with three.js and `@pixiv/three-vrm` (procedural animation: state blending, idle fidgets, bored face, sleep, optional wake yawn). The mod's hooks write the current state and the last reply to a small JSON file in the plugin's data folder, one per session, and the window reads them four times a second. Settings are kept beside it in `window.json`, uploaded models and animations in `models/` and `animations/`; the window serves those to its own pages on a loopback port behind a random path.
 
 `viewer-src/` holds the page source; rebuild `window/viewer.js` with esbuild (`three`, `@pixiv/three-vrm`, `@pixiv/three-vrm-animation` installed):
 
@@ -138,7 +140,7 @@ npx esbuild viewer-src/main.js --bundle --format=iife --minify --outfile=window/
 ## What it runs, stores and sends
 
 - **Runs:** `pythonw window/main.py`, the avatar window, at session start in the desktop app. In a terminal, only if you pick `/companion window` (the choice is remembered); the characters start no process.
-- **Stores:** the current state and the last reply in `state.json`, plus your settings and any avatars or animations you add, all in the plugin's data folder on your computer.
+- **Stores:** the current state and the last reply of each session in `state-<id>.json` (removed after a day without use), plus your settings and any avatars or animations you add, all in the plugin's data folder on your computer.
 - **Sends to Claude:** with "A short retelling" on (the default), long replies go to Claude Haiku through Claude Code, on your own plan.
 - **Sends to Microsoft:** the text it reads aloud, only if you install `edge-tts` and turn on "Use Microsoft online voices".
 - **Downloads from Hugging Face:** the Supertonic model, once, only if you install `supertonic` and turn on "Use Supertonic voices". No text is sent.

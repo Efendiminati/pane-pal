@@ -1,7 +1,8 @@
 """pane-pal window: a small frameless window with a see-through background running the avatar.
 
 Usage: pythonw main.py <state.json> [close]
-The Claude Code mod writes <state.json>; the page reads it through state() below.
+Every Claude Code session writes its own state-<id>.json next to <state.json> (which 0.15.2 and older share);
+the page reads them through state() below.
 Settings live next to it in window.json, uploaded avatars and animations in models/ and animations/.
 One window per machine: a second launch exits at once, unless its files are newer. Then it takes over.
 """
@@ -359,6 +360,40 @@ class LocalVoices:
         return out.getvalue()
 
 
+class Chats:
+    """What each session last wrote about itself."""
+
+    def __init__(self):
+        self.read = {}  # path: (when it was written, what it says)
+        os.makedirs(DATA, exist_ok=True)
+
+    def all(self):
+        found = {}
+        for e in os.scandir(DATA):
+            if not re.fullmatch(r"state(-\w+)?\.json", e.name):
+                continue
+            kept = self.read.get(e.path, (0, {}))
+            try:
+                stamp = os.stat(e.path).st_mtime_ns  # the listing's own time can lag behind
+                if stamp != kept[0]:
+                    with open(e.path, encoding="utf-8") as f:
+                        kept = stamp, {**json.load(f), "id": e.name}
+            except (OSError, ValueError, TypeError):
+                pass  # being written right now: what it said before still holds
+            found[e.path] = kept
+        self.read = found
+        return [chat for _, chat in found.values() if chat]
+
+    def tidy(self):
+        """Removes what sessions that ended long ago left; one that is still open writes its file again."""
+        for e in os.scandir(DATA):
+            if re.fullmatch(r"state-\w+\.json", e.name) and time.time() - e.stat().st_mtime > 86400:
+                try:
+                    os.remove(e.path)
+                except OSError:
+                    pass
+
+
 class Settings:
     def __init__(self):
         self.lock = threading.Lock()
@@ -626,6 +661,8 @@ class Api:
 
     def __init__(self, settings):
         self._settings = settings
+        self._chats = Chats()
+        self._chats.tidy()
         self._placer = None
         self._window = None
         self._panel = None
@@ -637,14 +674,10 @@ class Api:
         self._local = LocalVoices(self.note)
 
     def state(self):
-        try:
-            with open(STATE, encoding="utf-8") as f:
-                state = json.load(f)
-        except (OSError, ValueError):
-            state = {}
-        if self._placer.greeting > ((state.get("gesture") or {}).get("ts") or 0):
-            state["gesture"] = {"name": "wave", "ts": self._placer.greeting}
-        return json.dumps({**state, "settings": self._settings.values, "files": self._files,
+        chats = self._chats.all()
+        if self._placer.greeting:
+            chats.append({"id": "app", "gesture": {"name": "wave", "ts": self._placer.greeting}})
+        return json.dumps({"chats": chats, "settings": self._settings.values, "files": self._files,
                            "action": self._action, "panel": bool(self._panel)})
 
     def settings(self):
