@@ -94,6 +94,8 @@ const PAGES = {
     note('For the short retelling, Claude says long replies in a few spoken sentences; each one is a small request on your Claude plan. Short replies are read as they are.'),
     ['select', 'language', 'Language', { auto: 'Match each sentence', tr: 'Always Turkish', en: 'Always English' }],
     ['range', 'volume', 'Volume %'], ['range', 'rate', 'Speed %'], ['range', 'pitch', 'Pitch (semitones)', .5],
+    heading('Azelma'),
+    ['check', 'azelma', 'Use azelma'], azelmaHint,
     heading('Supertonic voices'),
     ['check', 'local', 'Use Supertonic voices'], localHint,
     ['select', 'local_voice_tr', 'Turkish voice', supertonic], ['select', 'local_voice_en', 'English voice', supertonic],
@@ -105,7 +107,7 @@ const PAGES = {
     trial('say', 'Merhaba! Sesim nasıl geliyor?', 'Speak', ['Stop', 'hush']),
   ],
   Lips: [
-    note('How the mouth follows the Supertonic and online voices. Installed voices only use the first three.'),
+    note('How the mouth follows azelma, the Supertonic and the online voices. Installed voices only use the first three.'),
     ['range', 'tts_lip_scale', 'Openness', .01], ['range', 'tts_lip_attack', 'Opening speed', .5], ['range', 'tts_lip_release', 'Closing speed', .5],
     ['range', 'lip_smoothing', 'Smoothing', .01], ['range', 'lip_gate', 'Silence gate', .005], ['range', 'lip_max_stack', 'Widest mouth', .01],
     trial('say', 'Hello! Watch my lips while I say this sentence.', 'Speak', ['Stop', 'hush']),
@@ -144,6 +146,9 @@ function edge() { return Object.fromEntries(opts.choices.voice_tr.map(v => [v, v
 function heading(text) { return () => el('h3', { textContent: text }); }
 function note(text) { return () => el('p', { textContent: text }); }
 function supertonic() { return Object.fromEntries(opts.choices.local_voice_tr.map(v => [v, `${v[0] === 'F' ? 'Female' : 'Male'} ${v[1]}`])); }
+function azelmaHint() {
+  return el('p', { textContent: `${opts.azelma_ready ? '' : 'Needs the pocket-tts program on the PATH. '}One voice for Turkish and English, made on this computer; nothing is sent out. The first time she downloads a model for each language, about 400 MB for Turkish. Used instead of all other voices.` });
+}
 function localHint() {
   return el('p', { textContent: `${opts.local_ready ? '' : 'Needs one package: python -m pip install supertonic. '}Made on this computer, Turkish included; nothing is sent out. Turning it on downloads about 400 MB once. Used instead of the online voices when both are on.` });
 }
@@ -346,6 +351,7 @@ function build() {
   }
   fields.online[0].disabled = !opts.online_ready && !state.values.online;
   fields.local[0].disabled = !opts.local_ready && !state.values.local;
+  fields.azelma[0].disabled = !opts.azelma_ready && !state.values.azelma;
 }
 by('reset').onclick = () => {
   const keys = resettable();
