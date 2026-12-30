@@ -709,6 +709,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     'lShZ', 'rShZ', 'lUpX', 'lUpY', 'lUpZ', 'rUpX', 'rUpY', 'rUpZ',
     'lLoX', 'lLoY', 'lLoZ', 'rLoX', 'rLoY', 'rLoZ', 'lHandX', 'lHandZ', 'rHandX', 'rHandY', 'rHandZ',
     'lCurl', 'rCurl', // finger curl 0 = flat .. 1 = fist
+    'lOver', 'rOver', 'lRaise', 'rRaise', // thumb: swung over the palm, and lifted off it (radians)
   ];
   const IDLE_ACTIONS = ['glance', 'tilt', 'stretch', 'shift', 'hands', 'look_around'];
   const smooth01 = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
@@ -868,12 +869,14 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   // Z. Each finger curls a bit more than the one before it (index -> little) and drifts on its
   // own, so a hand at rest never sits flat and open.
   const FINGERS = ['Index', 'Middle', 'Ring', 'Little'];
-  function curlHand(bone, side, curl, t) {
+  // A curl below 0 keeps the fingers flat; `over` swings the thumb above the palm, `raise` lifts it by what lies there.
+  function curlHand(bone, side, curl, over, raise, t) {
     const sgn = side === 'left' ? -1 : 1;
     const c0 = Math.max(0, Math.min(1, curl));
+    const base = Math.min(1, curl);
     FINGERS.forEach((f, k) => {
       const drift = 0.06 * Math.sin(t * (0.9 + k * 0.23) + k * 1.7 + (side === 'left' ? 0 : 2.4));
-      const c = Math.max(0, Math.min(1, c0 + (k - 1) * 0.08 + drift));
+      const c = Math.max(0, Math.min(1, base + (k - 1) * 0.08 + drift));
       const spread = (k - 1.5) * 0.04 * (1 - c);
       const pr = bone(`${side}${f}Proximal`);
       const im = bone(`${side}${f}Intermediate`);
@@ -885,7 +888,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     const tm = bone(`${side}ThumbMetacarpal`);
     const tp = bone(`${side}ThumbProximal`);
     const td = bone(`${side}ThumbDistal`);
-    if (tm) tm.rotation.set(0, sgn * -0.35 * c0, sgn * 0.2 * c0);
+    if (tm) tm.rotation.set(raise, sgn * (-0.35 * c0 - over), sgn * 0.2 * c0, 'YXZ');
     if (tp) tp.rotation.set(0, sgn * -0.45 * c0, 0);
     if (td) td.rotation.set(0, sgn * -0.4 * c0, 0);
   }
@@ -1062,7 +1065,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     }
 
     /** Both arms, or one, in a pose: the same numbers mean the same on either side. */
-    const arm = (sides, w, { out, fwd = 0, inward = 0, bend = 0, lift = 0, twist = 0, hand = 0, curl = 0.4 }) => {
+    const arm = (sides, w, { out, fwd = 0, inward = 0, bend = 0, lift = 0, twist = 0, hand = 0, curl = 0.4, over = 0, raise = 0 }) => {
       if (!armsOn) return;
       for (const s of sides) {
         const sign = s === 'l' ? -1 : 1;
@@ -1074,6 +1077,8 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
         mix(`${s}LoX`, twist, w);
         mix(`${s}HandZ`, hand * sign, w);
         mix(`${s}Curl`, curl, w);
+        mix(`${s}Over`, over, w);
+        mix(`${s}Raise`, raise, w);
       }
     };
 
@@ -1112,13 +1117,12 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       P.headX += (0.2 - 0.3 * up) * wP;
       P.neckY += (0.1 - 0.24 * up) * wP;
       P.neckZ += (0.03 + 0.07 * up) * wP;
-      arm('l', wP, { out: 1.28, fwd: 0.16, inward: 0.45, bend: 1.42, twist: -0.6, curl: 0.45 });
-      arm('r', wP, { out: 1.2, fwd: 0.16 + 0.14 * up, inward: 0.56 - 0.24 * up, bend: 1.86 - 0.2 * up, twist: 0.5, curl: 0.72 });
+      arm('l', wP, { out: 1.05, inward: 0.13, bend: 1.67, lift: -0.4, twist: -1.23, hand: 0.65, curl: -0.25, over: 0.6, raise: 0.17 });
+      arm('r', wP, { out: 1.02, fwd: 0.13, inward: 0.51, bend: 2.01, lift: 0.14, twist: 0.41, hand: 0.6, curl: 0.61, over: 0.59 });
+      arm('r', wP * up, { out: 0.94, fwd: 0.6, inward: 0.8, bend: 2.2, lift: 0.16, twist: 0.33, hand: 0.48, curl: 0.67, over: 0.53 }); // the pencil goes up to her chin
       P.rUpY += (line - 0.5) * 0.12 * write * wP;
-      P.rHandZ += Math.sin(t * 17) * 0.09 * write * wP;
-      P.rLoY += Math.sin(t * 11) * 0.025 * write * wP;
-      P.rUpX += 0.2 * up * ARM_FWD * wP;
-      P.rLoY += 0.4 * up * R_ELBOW * wP; // the pencil goes up to her chin
+      P.rHandZ += Math.sin(t * 17) * 0.05 * write * wP;
+      P.rLoY += Math.sin(t * 11) * 0.012 * write * wP;
     }
 
     // Waiting for a long command: arms crossed, a finger tapping, now and then a look at her wrist
@@ -1144,8 +1148,8 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       P.headX += (0.14 * (1 - out) - 0.05 * high * out) * wD;
       P.neckZ += 0.05 * out * wD;
       P.spineY += (0.05 - 0.12 * out) * wD;
-      arm('l', wD, { out: 1.28, fwd: 0.35, inward: 0.28, bend: 1.45, twist: -1.3, curl: 0.15 });
-      arm('r', wD, { out: 1.25 - 0.1 * high * out, fwd: 0.36 + (0.1 + 0.25 * high) * out, inward: 0.5 - 0.5 * out, bend: 1.5, twist: 0.1, curl: 0.5 });
+      arm('l', wD, { out: 1.28, fwd: 0.35, inward: 0.28, bend: 1.45, twist: -1.75, curl: -0.25, over: 0.6, raise: 0.35 });
+      arm('r', wD, { out: 1.25 - 0.1 * high * out, fwd: 0.36 + (0.1 + 0.25 * high) * out, inward: 0.5 - 0.5 * out, bend: 1.5, twist: -1.6, curl: -0.25, over: 0.6 });
     }
 
     // Compacting: squeezes a big loose ball of paper until it is tiny
@@ -1399,8 +1403,8 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     setRot(bone('rightLowerArm'), P.rLoX, P.rLoY, P.rLoZ, 'YZX');
     setRot(bone('leftHand'), P.lHandX, 0, P.lHandZ);
     setRot(bone('rightHand'), P.rHandX, P.rHandY, P.rHandZ);
-    curlHand(bone, 'left', P.lCurl, t);
-    curlHand(bone, 'right', P.rCurl, t);
+    curlHand(bone, 'left', P.lCurl, P.lOver, P.lRaise, t);
+    curlHand(bone, 'right', P.rCurl, P.rOver, P.rRaise, t);
   }
 
   function updateExpressions(vrm, dt) {
