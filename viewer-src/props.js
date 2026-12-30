@@ -1,5 +1,5 @@
 // What she holds: a book, a clipboard with a pencil, a ball of paper and sheets to hand out.
-// They are not part of her model, so every frame they are put where her hands are.
+// They are not part of her model, so every frame they are put in her hands, turned the way the hands are.
 import * as THREE from 'three';
 
 export const SQUEEZE_S = 4.2; // one ball of paper, from loose to tiny
@@ -90,13 +90,15 @@ export function createProps(scene) {
   const clipboard = makeClipboard();
   const pencil = makePencil();
   const ball = makeBall();
-  const pile = group(...[0, 1, 2, 3].map(i => box(0.1, 0.004, 0.135, i % 2 ? 0xffffff : 0xdfe6f2, (i % 3) * 0.003, i * 0.005, (i % 2) * 0.004)));
+  const pile = group(...[0, 1, 2, 3].map(i => box(0.1, 0.0025, 0.135, i % 2 ? 0xffffff : 0xdfe6f2, (i % 3) * 0.003, i * 0.003, (i % 2) * 0.004)));
   const sheet = group(box(0.1, 0.135, 0.002, 0xffffff), ...[0, 1, 2].map(i => box(0.066, 0.007, 0.003, 0x8fa3c4, 0, 0.035 - i * 0.03)));
   const all = [book, clipboard, pencil, ball, pile, sheet];
   scene.add(...all);
   const L = new THREE.Vector3();
   const R = new THREE.Vector3();
   const tmp = new THREE.Vector3();
+  const turned = new THREE.Matrix4();
+  const lean = new THREE.Quaternion();
   let size = 1;
 
   /** The middle of a palm: between the wrist and the root of the middle finger. */
@@ -107,6 +109,33 @@ export function createProps(scene) {
     const finger = vrm.humanoid.getRawBoneNode(`${side}MiddleProximal`);
     if (finger) out.lerp(finger.getWorldPosition(tmp), 0.85);
     return true;
+  }
+
+  /** Which way a hand points: `along` its fingers, `across` to the thumb and `out` of the palm. */
+  function frame(vrm, side) {
+    const at = name => vrm.humanoid.getRawBoneNode(side + name)?.getWorldPosition(new THREE.Vector3());
+    const [wrist, index, middle, little] = ['Hand', 'IndexProximal', 'MiddleProximal', 'LittleProximal'].map(at);
+    if (!wrist || !index || !middle || !little) return null;
+    const along = middle.clone().sub(wrist).normalize();
+    const out = along.clone().cross(index.sub(little)).normalize().multiplyScalar(side === 'left' ? 1 : -1);
+    const across = out.clone().cross(along).multiplyScalar(side === 'left' ? 1 : -1);
+    return { root: middle, along, across, out };
+  }
+
+  /** Puts a prop on a hand, measured from the root of the middle finger. `y` and `z` are where its own top and front go. */
+  function hold(it, hand, [along, across, out], y, z) {
+    it.position.copy(hand.root).addScaledVector(hand.along, along * size)
+      .addScaledVector(hand.across, across * size).addScaledVector(hand.out, out * size);
+    it.quaternion.setFromRotationMatrix(turned.makeBasis(tmp.crossVectors(y, z), y, z));
+  }
+
+  /** The end of a finger; the last bone stops one joint before it. */
+  function tip(vrm, name, before) {
+    const last = vrm.humanoid.getRawBoneNode(name);
+    const joint = vrm.humanoid.getRawBoneNode(before);
+    if (!last || !joint) return null;
+    const end = last.getWorldPosition(new THREE.Vector3());
+    return end.add(end.clone().sub(joint.getWorldPosition(tmp)).multiplyScalar(0.8));
   }
 
   return {
@@ -134,13 +163,21 @@ export function createProps(scene) {
         book.userData.page.rotation.y = 0.5 + p * (Math.PI - 1); // over her side, from one half to the other
         book.userData.page.visible = p > 0 && p < 1;
       }
-      if (show(clipboard, weights.planning)) {
-        clipboard.position.copy(L).add(tmp.set(-0.055 * size, 0.055 * size, -0.006 * size));
-        clipboard.rotation.set(0.8, -0.22, 0.05);
+      const left = frame(vrm, 'left');
+      const right = frame(vrm, 'right');
+      if (left && show(clipboard, weights.planning)) {
+        // Its back on her fingers, its edge between them and the thumb
+        const { across, out } = left;
+        hold(clipboard, left, [0.08, 0.02, 0.02], across, out.clone().negate());
       }
-      if (show(pencil, weights.planning)) {
-        pencil.position.copy(R).add(tmp.set(0.012 * size, 0.012 * size, 0.02 * size));
-        pencil.rotation.set(-0.25, 0, -0.42);
+      const thumb = tip(vrm, 'rightThumbDistal', 'rightThumbProximal');
+      const index = tip(vrm, 'rightIndexDistal', 'rightIndexIntermediate');
+      if (right && thumb && index && show(pencil, weights.planning)) {
+        // Between thumb and index finger, leaning on the root of the index finger
+        pencil.position.addVectors(thumb, index).multiplyScalar(0.5);
+        const rest = vrm.humanoid.getRawBoneNode('rightIndexProximal').getWorldPosition(new THREE.Vector3())
+          .addScaledVector(right.across, 0.012 * size);
+        pencil.quaternion.setFromUnitVectors(tmp.set(0, 1, 0), rest.sub(pencil.position).normalize());
       }
       if (show(ball, weights.compacting)) {
         ball.position.addVectors(L, R).multiplyScalar(0.5);
@@ -149,15 +186,17 @@ export function createProps(scene) {
         ball.scale.set(wide * k, (0.03 * size + wide * 0.75) * k, (0.03 * size + wide * 0.7) * k);
         ball.rotation.set(age * 0.5, Math.floor(age / SQUEEZE_S) * 1.7, 0);
       }
-      if (show(pile, weights.delegating)) {
-        pile.position.copy(L).add(tmp.set(-0.02 * size, 0.022 * size, 0.02 * size));
-        pile.rotation.set(0.12, 0.2, 0);
+      if (left && show(pile, weights.delegating)) {
+        // Flat on her palm and fingers, the thumb on top
+        hold(pile, left, [0.06, -0.01, 0.021], left.out, left.along);
+        pile.quaternion.multiply(lean.setFromAxisAngle(tmp.set(1, 0, 0), 0.09));
       }
       const { held, flown, turn } = handout(age);
-      if ((held || (flown > 0 && flown < 1)) && show(sheet, weights.delegating)) {
-        const up = turn % 2 ? 0.16 : 0.02;
-        sheet.position.copy(R).add(tmp.set((-0.01 - flown * 0.08) * size, (0.05 + flown * up) * size, 0.03 * size));
-        sheet.rotation.set(-0.15, 0.35, 0.2 + flown * 1.4);
+      if (right && (held || (flown > 0 && flown < 1)) && show(sheet, weights.delegating)) {
+        // Its lower end between her thumb and fingers, until it flies off
+        hold(sheet, right, [0.075, -0.008, 0.016], right.along, right.out);
+        sheet.position.add(tmp.set(-flown * 0.08 * size, flown * (turn % 2 ? 0.16 : 0.02) * size, 0));
+        sheet.rotateZ(flown * 1.4);
         sheet.scale.multiplyScalar(1 - flown * flown);
       }
     },
