@@ -1,5 +1,6 @@
 // The pane-pal window: hermes-avatar's live VRM engine, driven by the state the mod writes and the settings page.
 import { createVrmEngine } from './vrm-engine.js';
+import { createReplies, follow } from './chats.js';
 import { firstTwo, gestureOf, moodOf, shortVersion } from './mood.js';
 import { createSpeaker } from './speech.js';
 
@@ -19,16 +20,15 @@ let shownModel = null;
 let loading = false;
 let mood = 'idle';
 let talking = false;
-let replyId = 0; // hushing or a newer reply makes older ones give up
+let replyId = 0; // hushing or another reply makes older ones give up
 let lastTs = 0;
-let lastReactionTs = 0;
+let lastReactionTs = openedAt;
 let lastGestureTs = 0;
-let lastSayTs = openedAt; // a reply from before the window opened stays unread
-let lastHushTs = 0;
 let lastAction = 0;
 let posing = 0; // the pose shown from the settings page, until its time is up
 
-const speaker = createSpeaker({ engine, api, settings: () => settings, onDone: hush });
+const speaker = createSpeaker({ engine, api, settings: () => settings, onDone: done });
+const replies = createReplies({ read: reply, stop: hush, since: openedAt }); // one from before the window opened stays unread
 
 function hush() {
   replyId++;
@@ -38,10 +38,17 @@ function hush() {
   engine.setAgentState(mood);
 }
 
+/** The reply is read: on to the next chat's, if one waits. */
+function done() {
+  hush();
+  replies.done();
+}
+
 function speak(text) {
+  const mine = replyId;
   talking = true;
   engine.setAgentState('speaking');
-  void speaker.say(text).catch(hush);
+  void speaker.say(text).catch(() => { if (mine === replyId) done(); });
 }
 
 function feel({ emotion, intensity = 1 }) {
@@ -61,13 +68,20 @@ async function digest(text, retold = {}) {
   return { ...moodOf(text), speech: shortVersion(text), ...found };
 }
 
-async function reply({ text, speech, emotion }) {
-  hush();
-  const mine = replyId;
+function reply(said) {
+  const mine = ++replyId;
+  void read(said, mine).catch(() => { if (mine === replyId) done(); });
+}
+
+async function read({ text, speech, emotion }, mine) {
   const smart = settings.speak && settings.reading === 'summary';
   const reading = smart || settings.emotions ? digest(text, speech ? { speech, emotion } : {}) : null;
-  if (settings.emotions) void reading.then(d => { if (mine === replyId) answer(text, d); });
-  if (!settings.speak) return;
+  if (settings.emotions) void reading.then(d => { if (mine === replyId) answer(text, d); }).catch(() => {});
+  if (!settings.speak) {
+    await reading;
+    if (mine === replyId) done();
+    return;
+  }
   if (settings.reading === 'first') return speak(firstTwo(text));
   if (!smart) return speak(text);
   const summary = (await reading).speech;
@@ -84,7 +98,7 @@ function applySettings(next) {
   document.body.style.background = next.background === 'custom' ? next.background_color : '';
   engine.setSettings({ ...next, background: 'transparent', appearance_overrides: next.appearance }, true);
   engine.setAudioState({ muted: next.volume === 0, volume: next.volume / 100 });
-  if (!next.speak && talking) hush();
+  if (!next.speak && talking) replies.clear();
 }
 
 async function showModel() {
@@ -117,8 +131,8 @@ const actions = {
   sleep: () => engine.forceSleep(),
   wake: () => engine.wake(),
   tired: () => engine.previewTired(),
-  say: text => { hush(); speak(text); },
-  hush,
+  say: text => { replies.clear(); replies.hold(); speak(text); },
+  hush: () => replies.clear(),
   feel: async text => answer(text, await digest(text)),
   async animation({ name, loop }) {
     const file = await fetch(`${files}/animations/${encodeURIComponent(name)}`);
@@ -144,23 +158,23 @@ async function poll() {
     applySettings(s.settings);
     void showModel();
     if (s.action.id !== lastAction) { lastAction = s.action.id; void act(s.action); }
-    if (s.hush > lastHushTs) { lastHushTs = s.hush; hush(); }
-    if (s.ts && s.ts !== lastTs) {
-      lastTs = s.ts;
-      mood = s.state;
+    const now = follow(s.chats, Date.now());
+    replies.update(s.chats);
+    if (now.state !== mood || now.ts !== lastTs) {
+      lastTs = now.ts;
+      mood = now.state;
       if (mood !== 'idle') engine.wake();
       if (!talking && !posing) engine.setAgentState(mood);
-      if (s.reaction && s.reaction.ts !== lastReactionTs) {
-        lastReactionTs = s.reaction.ts;
-        engine.triggerReaction(s.reaction.name, s.reaction.ms || 2500, 0.8);
-      }
     }
-    if (s.gesture && s.gesture.ts > lastGestureTs && shownModel !== null) {
-      lastGestureTs = s.gesture.ts;
+    if (now.reaction?.ts > lastReactionTs) {
+      lastReactionTs = now.reaction.ts;
+      engine.triggerReaction(now.reaction.name, now.reaction.ms || 2500, 0.8);
+    }
+    if (now.gesture?.ts > lastGestureTs && shownModel !== null) {
+      lastGestureTs = now.gesture.ts;
       // The wave of a new session waits for her to load, but an old one stays unmade.
-      if (Date.now() - s.gesture.ts < 20000) engine.cueGesture(s.gesture.name);
+      if (Date.now() - now.gesture.ts < 20000) engine.cueGesture(now.gesture.name);
     }
-    if (s.say && s.say.ts > lastSayTs) { lastSayTs = s.say.ts; void reply(s.say); }
   } catch { /* the window is starting or closing */ }
   setTimeout(poll, wait);
 }
@@ -172,7 +186,7 @@ canvas.addEventListener('pointerdown', e => {
     orbit = { x: e.clientX, y: e.clientY, yaw: settings.camera_yaw, tilt: settings.camera_tilt };
     canvas.setPointerCapture(e.pointerId);
   } else if (e.button === 0) press = { x: e.clientX, y: e.clientY };
-  hush(); // a click also quiets her
+  replies.clear(); // a click also quiets her
 });
 window.addEventListener('pointermove', e => {
   if (orbit) {

@@ -1,6 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
 // @ts-ignore plain JavaScript, no types
+import { createReplies, follow } from '../viewer-src/chats.js'
+// @ts-ignore plain JavaScript, no types
 import { gestureOf, moodOf } from '../viewer-src/mood.js'
 
 declare const setTimeout: (run: (value?: unknown) => void, ms: number) => unknown
@@ -302,3 +304,68 @@ for (const wasHidden of [false, true]) {
     await ui.unmount()
   })
 }
+
+test('a session writes to a file of its own', async ($, on) => {
+  const paths = new Set<string>()
+  on('command.register', () => ({ value: { command: 'companion' } }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+  on('process.spawn', async function* () { return { value: { code: 0, signal: null } } })
+  on('fs.write', (_, e) => { paths.add(e.path); return { value: undefined } })
+  on('clock.every', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  expect(paths.size).toBe(1)
+  expect(/[\\/]state-\w{8,}\.json$/.test([...paths][0]!)).toBe(true)
+})
+
+/** Reads replies like the window does, and keeps a log of it. */
+function reader() {
+  const log: string[] = []
+  const replies = createReplies({ read: (r: any) => log.push(r.text), stop: () => log.push('stop'), since: 100 })
+  const chat = (id: string, hush: number, ts?: number) => ({ id, hush, say: ts ? { text: `${id}${ts}`, ts } : null })
+  return { log, replies, chat }
+}
+
+test('a reply is read to its end whatever the other chats do, then theirs come, oldest first', () => {
+  const { log, replies, chat } = reader()
+  replies.update([chat('a', 110, 120), chat('b', 0)])
+  replies.update([chat('a', 110, 120), chat('b', 130)]) // b begins a turn
+  replies.update([chat('c', 110, 150), chat('a', 110, 120), chat('b', 130, 140)]) // b and c answer
+  expect(log).toEqual(['a120'])
+  replies.done()
+  replies.done()
+  replies.done()
+  replies.update([chat('c', 110, 150), chat('a', 110, 120), chat('b', 130, 140)])
+  expect(log).toEqual(['a120', 'b140', 'c150'])
+})
+
+test('a new turn takes back the reply of its own chat, being read or waiting', () => {
+  const { log, replies, chat } = reader()
+  replies.update([chat('a', 0, 120), chat('b', 0, 121), chat('c', 0, 122)])
+  replies.update([chat('a', 0, 120), chat('b', 130), chat('c', 0, 122)])
+  replies.update([chat('a', 140), chat('b', 130), chat('c', 0, 122)])
+  expect(log).toEqual(['a120', 'stop', 'c122'])
+})
+
+test('a click quiets every chat, and what was said before the window opened stays unread', () => {
+  const { log, replies, chat } = reader()
+  replies.update([chat('old', 90, 95), chat('a', 0, 120), chat('b', 0, 121)])
+  replies.clear()
+  replies.update([chat('old', 90, 95), chat('a', 0, 120), chat('b', 0, 121)])
+  expect(log).toEqual(['a120', 'stop'])
+  replies.update([chat('a', 0, 120), chat('b', 130, 140)])
+  expect(log.at(-1)).toBe('b140')
+})
+
+test('she follows the chat whose turn began last until it is done, and drops one that went silent', () => {
+  const a = { id: 'a', state: 'working', ts: 900, hush: 100, gesture: { name: 'nod', ts: 100 } }
+  const b = { id: 'b', state: 'reading', ts: 500, hush: 200, gesture: { name: 'shake', ts: 300 } }
+  expect(follow([a, b], 1000).state).toBe('reading')
+  expect(follow([a, b], 1000).gesture.name).toBe('shake')
+  expect(follow([a, { ...b, state: 'idle' }], 1000).state).toBe('working')
+  expect(follow([a, b], 60_700).state).toBe('working')
+  expect(follow([a, b], 100_000).state).toBe('idle')
+  expect(follow([], 1000).state).toBe('idle')
+})

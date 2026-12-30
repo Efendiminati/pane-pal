@@ -116,6 +116,14 @@ export function createSpeaker({ engine, api, settings, onDone }) {
     });
   }
 
+  /** Some voices never report their end, and the replies of other chats wait for it: gives up well after it was due. */
+  async function within(text, spoken) {
+    const mine = run;
+    const timer = setTimeout(() => { if (mine === run) stopCurrent?.(); }, 10_000 + text.length * 150 / (settings().rate / 100));
+    await spoken;
+    clearTimeout(timer);
+  }
+
   function stop() {
     run++;
     stopCurrent?.();
@@ -134,7 +142,7 @@ export function createSpeaker({ engine, api, settings, onDone }) {
       const mp3 = await next;
       if (mine !== run) return;
       next = fetchPart(i + 1);
-      await (mp3 ? sayAudio(mp3) : sayInstalled(parts[i], languageFor(parts[i])));
+      await within(parts[i], mp3 ? sayAudio(mp3) : sayInstalled(parts[i], languageFor(parts[i])));
     }
     if (mine === run) { stopCurrent = null; onDone(); }
   }
