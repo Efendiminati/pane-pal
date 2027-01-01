@@ -53,6 +53,7 @@ DEFAULTS = {
     "width": 260, "height": 360,  # before scale and display scaling
     "scale": 100,
     "opacity": 100,
+    "hover": "off",  # what she does when the mouse comes over her
     "background": "transparent",
     "background_color": "#1d2230",
     "x": None, "y": None,  # floating position, physical pixels
@@ -123,6 +124,7 @@ EDGE_VOICES = (
 )
 LOCAL_VOICES = tuple(f"{kind}{n}" for kind in "FM" for n in range(1, 6))
 CHOICES = {
+    "hover": ("off", "ghost", "peek"),  # see-through, or ducks until only her eyes show
     "outfit": ("v2", "v1", "christmas"),
     "background": ("transparent", "dark", "light", "custom"),
     "default_expression": EMOTIONS,
@@ -149,6 +151,9 @@ kernel32 = ctypes.WinDLL("kernel32")
 HWND = wintypes.HWND
 user32.GetWindow.restype = user32.GetForegroundWindow.restype = user32.MonitorFromRect.restype = ctypes.c_void_p
 user32.GetWindow.argtypes = [HWND, wintypes.UINT]
+user32.WindowFromPoint.restype = user32.GetAncestor.restype = ctypes.c_void_p
+user32.WindowFromPoint.argtypes = [wintypes.POINT]
+user32.GetAncestor.argtypes = [HWND, wintypes.UINT]
 user32.SetWindowPos.argtypes = [HWND, HWND] + [ctypes.c_int] * 4 + [wintypes.UINT]
 kernel32.OpenProcess.restype = ctypes.c_void_p
 kernel32.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.LPWSTR, ctypes.c_void_p]
@@ -157,6 +162,8 @@ kernel32.GetProcessTimes.argtypes = [ctypes.c_void_p] * 5
 WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, HWND, wintypes.LPARAM)
 
 GWL_EXSTYLE, WS_EX_TOPMOST, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = -20, 0x8, 0x80, 0x40000
+CLICK_THROUGH = 0x80000 | 0x20  # WS_EX_LAYERED and WS_EX_TRANSPARENT: the mouse reaches what is behind
+HOLD_S = 0.3  # Ctrl held this long makes her touchable; a shortcut is over sooner
 SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = 0x1, 0x2, 0x10
 HWND_TOPMOST, HWND_NOTOPMOST = -1, -2
 
@@ -584,6 +591,8 @@ class Placer(threading.Thread):
         self.claude = None
         self.was_docked = False
         self.visible = True
+        self.avoiding = ""  # the hover setting while the mouse is over her
+        self.ctrl_since = None
         self.greeting = 0  # when she last waved hello, in ms
 
     def clear_background(self):
@@ -707,6 +716,26 @@ class Placer(threading.Thread):
             if above and above != self.hwnd and not user32.GetWindowLongW(above, GWL_EXSTYLE) & WS_EX_TOPMOST:
                 user32.SetWindowPos(self.hwnd, above, 0, 0, 0, 0, flags)
 
+    def avoid(self):
+        """Gets out of the mouse's way while it is over her, unless Ctrl is held: that is how to click or move her."""
+        now = time.monotonic()
+        held = user32.GetAsyncKeyState(0x11) & 0x8000
+        self.ctrl_since = (self.ctrl_since or now) if held else None
+        mode, p, r = self.settings["hover"], wintypes.POINT(), rect_of(self.hwnd)
+        user32.GetCursorPos(ctypes.byref(p))
+        over = mode != "off" and not self.drag and r.left <= p.x < r.right and r.top <= p.y < r.bottom
+        if over and not self.avoiding:  # from then on the mouse no longer finds her window
+            over = user32.GetAncestor(user32.WindowFromPoint(p), 2) == self.hwnd
+        if held and now - self.ctrl_since >= HOLD_S:
+            over = False
+        want = mode if over else ""
+        if want == self.avoiding:
+            return
+        self.avoiding = want
+        style = user32.GetWindowLongW(self.hwnd, GWL_EXSTYLE)
+        user32.SetWindowLongW(self.hwnd, GWL_EXSTYLE, style | CLICK_THROUGH if want else style & ~CLICK_THROUGH)
+        self.window.run_js(f"window.avoid?.({json.dumps(want)})")
+
     def step(self, slow):
         if slow:
             self.clear_background()
@@ -738,6 +767,7 @@ class Placer(threading.Thread):
         if (r.left, r.top, r.right, r.bottom) != (x, y, x + w, y + h):
             user32.SetWindowPos(self.hwnd, None, x, y, w, h, 0x4 | SWP_NOACTIVATE)
         self.stack(claude)
+        self.avoid()
         return True
 
     def run(self):
