@@ -320,6 +320,36 @@ test('a session writes to a file of its own', async ($, on) => {
   expect(/[\\/]state-\w{8,}\.json$/.test([...paths][0]!)).toBe(true)
 })
 
+test('she hears when a chat of the desktop app is done, not when it was stopped or its subagents go on', async ($, on) => {
+  const writes: string[] = []
+  const last = () => JSON.parse(writes.at(-1)!)
+  on('command.register', () => ({ value: { command: 'companion' } }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+  on('process.spawn', async function* () { return { value: { code: 0, signal: null } } })
+  on('env.get', (_, e) => ({ value: e.name === 'CLAUDE_CODE_HOST_SESSION_ID' ? 'local_1' : undefined }))
+  on('fs.write', (_, e) => { writes.push(e.text); return { value: undefined } })
+  on('clock.every', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  const turn = { durationMs: 5, isAborted: false, turnId: 't1', answer: '' }
+  const settled = () => new Promise(r => setTimeout(r, 20))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect([last().chat, last().finished]).toEqual(['local_1', 0])
+  await $.turn.complete({ ...turn, reason: 'aborted', isAborted: true })
+  await settled()
+  expect(last().finished).toBe(0)
+  await $.turn.start({ text: 'look', turnId: 'a1', agentId: 'a' })
+  await $.turn.complete({ ...turn, reason: 'answer', answer: 'They are at it.' })
+  await settled()
+  expect(last().finished).toBe(0)
+  await $.turn.complete({ ...turn, turnId: 'a1', agentId: 'a', reason: 'answer', answer: 'found' })
+  await $.turn.complete({ ...turn, reason: 'answer', answer: 'All done.' })
+  await settled()
+  expect(last().finished > 0).toBe(true)
+})
+
 for (const isJoined of [false, true]) {
   test(isJoined ? 'a session the desktop app joins after its start gets her' : 'a background run does not open her, and its reply is neither retold nor read', async ($, on) => {
     const writes: string[] = []

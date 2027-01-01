@@ -43,6 +43,8 @@ let settlesAt = 0 // until then the window may still be opening or closing
 let statePath = '' // names the plugin's data folder to the window
 let ownPath = '' // what this session tells the window; every session has its own file
 let writtenAt = 0
+let chat = '' // the desktop app's own id for this session, which opens it
+let finished = 0 // when Claude was last done here, for her to tell someone who looks elsewhere
 let mood: Mood = 'idle'
 let moodSince = 0
 let activeTools = 0
@@ -122,7 +124,7 @@ async function writeState($: EngineInterface): Promise<void> {
   written = new Promise<void>(r => { done = r })
   await before
   writtenAt = Date.now()
-  await $.fs.write(ownPath, JSON.stringify({ state: mood, ts: writtenAt, reaction, gesture, say, hush })).catch(() => {}) // the next one says it all again
+  await $.fs.write(ownPath, JSON.stringify({ state: mood, ts: writtenAt, reaction, gesture, say, hush, chat, finished })).catch(() => {}) // the next one says it all again
   done()
 }
 
@@ -238,6 +240,7 @@ function animate($: EngineInterface): void {
 async function arrive($: EngineInterface): Promise<void> {
   if (ownPath !== '') return
   ownPath = statePath.replace(/\.json$/, `-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.json`)
+  chat = (await $.env.get('CLAUDE_CODE_HOST_SESSION_ID').catch(() => undefined)) ?? ''
   moodSince = Date.now()
   // The desktop app starts one of these per session, so there the window itself waves, once per run of the app.
   if (isTerminal && pal === 'window') gesture = { name: 'wave', ts: moodSince }
@@ -432,6 +435,10 @@ export const register: Register = on => {
       return done
     }
     isTurn = false
+    if (e.reason !== 'aborted' && agents.size === 0) { // with subagents at work it goes on by itself
+      finished = Date.now()
+      void writeState($) // the reply may take a while to be retold
+    }
     if (ownPath !== '' && e.reason === 'answer' && e.answer.trim() !== '') {
       void handOver($, e.answer)
       return done
