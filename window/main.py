@@ -82,7 +82,8 @@ DEFAULTS = {
     "anim_planning": True, "anim_reading": True, "anim_searching": True, "anim_waiting": True, "anim_delegating": True,
     "anim_compacting": True, "anim_bye": True, "anim_perk": True, "anim_shrug": True, "anim_startle": True, "anim_slump": True,
     "anim_glance": True, "anim_look_around": True, "anim_tilt": True, "anim_stretch": True,
-    "anim_shift": True, "anim_hands": True,
+    "anim_shift": True, "anim_hands": True, "anim_hair": True, "anim_neck": True, "anim_hips": True, "anim_lean": True,
+    "anim_behind": True, "anim_hum": True, "anim_raise": True, "anim_ask": True, "anim_thumbs": True,
     "default_expression": "neutral",
     # voice
     "speak": True,
