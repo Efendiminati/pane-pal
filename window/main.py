@@ -581,6 +581,13 @@ def is_shown(hwnd):
     return bool(user32.IsWindowVisible(hwnd)) and not user32.IsIconic(hwnd) and not cloaked.value
 
 
+def off_line(x, y, x1, y1, x2, y2):
+    """How far a point is from the line between two others."""
+    dx, dy = x2 - x1, y2 - y1
+    along = max(0, min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy or 1)))
+    return math.hypot(x - x1 - along * dx, y - y1 - along * dy)
+
+
 class Placer(threading.Thread):
     """Owns where the avatar window is: docking, dragging, size, stacking and the clear background."""
 
@@ -592,6 +599,8 @@ class Placer(threading.Thread):
         self.was_docked = False
         self.visible = True
         self.avoiding = ""  # the hover setting while the mouse is over her
+        self.through = False  # the mouse reaches what is behind her window
+        self.shape = []  # see Api.shape
         self.ctrl_since = None
         self.greeting = 0  # when she last waved hello, in ms
 
@@ -716,25 +725,44 @@ class Placer(threading.Thread):
             if above and above != self.hwnd and not user32.GetWindowLongW(above, GWL_EXSTYLE) & WS_EX_TOPMOST:
                 user32.SetWindowPos(self.hwnd, above, 0, 0, 0, 0, flags)
 
+    def covered(self, p):
+        """Whether another window lies over hers at this point. Hers may let the mouse through, so Windows does not say."""
+        there, above = user32.GetAncestor(user32.WindowFromPoint(p), 2), self.hwnd
+        while there and above:
+            above = user32.GetWindow(above, 3)
+            if above == there:
+                return True
+        return False
+
+    def touches(self, p, r, room):
+        """Whether the point is on her, give or take some room."""
+        if not (r.left <= p.x < r.right and r.top <= p.y < r.bottom):
+            return False
+        if self.settings["background"] != "transparent":
+            return True
+        h = r.bottom - r.top
+        x, y = (p.x - r.left) / h, (p.y - r.top) / h
+        return any(off_line(x, y, *ends) <= radius + room for *ends, radius in self.shape)
+
     def avoid(self):
-        """Gets out of the mouse's way while it is over her, unless Ctrl is held: that is how to click or move her."""
+        """Gets out of the mouse's way while it is on her, unless Ctrl is held: that is how to click or move her."""
         now = time.monotonic()
         held = user32.GetAsyncKeyState(0x11) & 0x8000
         self.ctrl_since = (self.ctrl_since or now) if held else None
         mode, p, r = self.settings["hover"], wintypes.POINT(), rect_of(self.hwnd)
         user32.GetCursorPos(ctypes.byref(p))
-        over = mode != "off" and not self.drag and r.left <= p.x < r.right and r.top <= p.y < r.bottom
-        if over and not self.avoiding:  # from then on the mouse no longer finds her window
-            over = user32.GetAncestor(user32.WindowFromPoint(p), 2) == self.hwnd
-        if held and now - self.ctrl_since >= HOLD_S:
-            over = False
+        active = mode != "off" and not self.drag and not (held and now - self.ctrl_since >= HOLD_S)
+        # It takes a little more to leave her than to reach her, so she does not flicker at the edge.
+        over = active and self.touches(p, r, 0.03 if self.avoiding else 0.005) and (bool(self.avoiding) or not self.covered(p))
+        through = active and (over or self.settings["background"] == "transparent")
+        if through != self.through:
+            self.through = through
+            style = user32.GetWindowLongW(self.hwnd, GWL_EXSTYLE)
+            user32.SetWindowLongW(self.hwnd, GWL_EXSTYLE, style | CLICK_THROUGH if through else style & ~CLICK_THROUGH)
         want = mode if over else ""
-        if want == self.avoiding:
-            return
-        self.avoiding = want
-        style = user32.GetWindowLongW(self.hwnd, GWL_EXSTYLE)
-        user32.SetWindowLongW(self.hwnd, GWL_EXSTYLE, style | CLICK_THROUGH if want else style & ~CLICK_THROUGH)
-        self.window.run_js(f"window.avoid?.({json.dumps(want)})")
+        if want != self.avoiding:
+            self.avoiding = want
+            self.window.run_js(f"window.avoid?.({json.dumps(want)})")
 
     def step(self, slow):
         if slow:
@@ -847,6 +875,11 @@ class Api:
     def act(self, kind, value=""):
         """Something to do once, for the avatar page to pick up."""
         self._action = {"id": self._action["id"] + 1, "kind": str(kind), "value": value}
+
+    def shape(self, parts):
+        """Where she is in her window: thick lines [x1, y1, x2, y2, radius], in window heights from the top left."""
+        if not self._placer.avoiding:  # once she ducked, where she stood still counts
+            self._placer.shape = parts
 
     def inspected(self, look):
         """The avatar page reports the parts of the model it just loaded."""
