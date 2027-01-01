@@ -27,6 +27,8 @@ let lastReactionTs = openedAt;
 let lastGestureTs = 0;
 let lastAction = 0;
 let avoiding = ''; // the hover setting while the mouse is over her
+let told = new Set(); // the news she already made a move for
+let remindAt = 0;
 let posing = 0; // the pose shown from the settings page, until its time is up
 
 const speaker = createSpeaker({ engine, api, settings: () => settings, onDone: done });
@@ -34,7 +36,7 @@ const replies = createReplies({ read: reply, stop: hush, since: openedAt }); // 
 
 /** What she does now. Ducked away she only looks, wide awake: idle would have her bored. */
 function pose() {
-  engine.setAgentState(avoiding === 'peek' ? 'listening' : talking ? 'speaking' : mood);
+  engine.setAgentState(avoiding === 'peek' ? 'peeking' : talking ? 'speaking' : mood);
 }
 
 /** Out of the mouse's way: see-through, or down until only her eyes show over the edge. */
@@ -48,17 +50,54 @@ window.look = engine.lookAt;
 
 /** main.py calls this when the mouse comes over her and when it leaves. */
 window.avoid = how => {
+  const before = avoiding;
+  const from = getComputedStyle(stage);
+  const [at, seen] = [new DOMMatrix(from.transform).m42 / stage.clientHeight * 100, Number(from.opacity)]; // wherever she is right now
   avoiding = how;
   if (how === 'peek') engine.wake();
+  engine.shyAway(how === 'ghost');
   pose();
   arrange();
+  for (const old of stage.getAnimations()) old.cancel();
+  const y = (to, more = {}) => ({ transform: `translateY(${to}%)`, ...more });
+  const down = (1 - engine.eyeLine()) * 100;
+  if (how === 'peek') {
+    // A start, a drop a little too far, and her eyes come back up to the edge
+    stage.animate([y(at, { easing: 'ease-out' }), y(at - 2.5, { offset: 0.2, easing: 'cubic-bezier(.5,0,.8,.5)' }),
+      y(100, { offset: 0.58, easing: 'cubic-bezier(.2,.8,.3,1)' }), y(100, { offset: 0.72, easing: 'cubic-bezier(.3,1.4,.5,1)' }), y(down)], 620);
+  } else if (before === 'peek') {
+    // Is it gone? Up to her chin, a look, and out with a hop
+    const look = Math.min(at, down * 0.72);
+    stage.animate([y(at, { easing: 'ease-out' }), y(look, { offset: 0.22 }), y(look, { offset: 0.5, easing: 'cubic-bezier(.4,0,.3,1)' }),
+      y(-2.5, { offset: 0.8, easing: 'ease-in-out' }), y(0)], 720);
+  }
+  if (how === 'ghost' || before === 'ghost') {
+    const to = Number(stage.style.opacity);
+    // She flickers on her way out, and fades back in
+    const steps = how ? [seen, to + (seen - to) * 0.25, to + (seen - to) * 0.55, to] : [seen, to];
+    stage.animate(steps.map(opacity => ({ opacity })), { duration: how ? 260 : 380, easing: 'ease-out' });
+  }
 };
 
-/** The chats with news that nobody looked at yet: she waves and shows the first. */
+const MOVES = { permission: 'raise', question: 'ask', done: 'thumbs' };
+const REMIND_MS = 11000;
+
+/** Her move for a piece of news, and her news jumps with it. */
+function announce(kind) {
+  engine.wake();
+  engine.cueGesture(MOVES[kind] ?? 'wave');
+  news.animate([{ transform: 'none' }, { transform: 'translateY(-7px) scale(1.04)', offset: 0.35 }, { transform: 'none' }], { duration: 380, easing: 'ease-out' });
+  remindAt = Date.now() + REMIND_MS;
+}
+
+/** The chats with news that nobody looked at yet: she makes the move of the first and shows it. Who waits for an answer is told again. */
 function tell(alerts) {
+  const fresh = alerts.find(a => !told.has(a.kind + a.text));
+  told = new Set(alerts.map(a => a.kind + a.text));
+  const waiting = alerts[0] && alerts[0].kind !== 'done' && Date.now() > remindAt;
+  if (fresh || waiting) setTimeout(announce, 0, (fresh ?? alerts[0]).kind); // once it shows
   const text = alerts.length ? `${alerts[0].text}${alerts.length > 1 ? `  +${alerts.length - 1}` : ''}` : '';
   if (news.hidden === !text && news.textContent === text) return;
-  if (news.hidden) { engine.wake(); engine.cueGesture('wave'); }
   news.textContent = text;
   news.dataset.kind = alerts[0]?.kind ?? '';
   news.hidden = !text;
@@ -163,6 +202,7 @@ async function showModel() {
 
 const actions = {
   gesture: name => engine.playGesture(name),
+  fidget(name) { engine.wake(); engine.fidget(name, Math.random() < 0.5 ? -1 : 1); },
   pose(name) {
     engine.setAgentState(name);
     clearTimeout(posing);
