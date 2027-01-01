@@ -198,6 +198,15 @@ function launchWindow($: EngineInterface, open = true): void {
   })()
 }
 
+/** With her closed, a Windows notification can say that this chat is done: main.py knows whether that is wanted. */
+async function notice($: EngineInterface): Promise<void> {
+  try {
+    for await (const _ of $.process.spawn({ argv: ['pythonw', `${$.plugin.root}/window/main.py`, statePath, 'notice', chat] }));
+  } catch (err) {
+    $.ui.log(`pane-pal: no notification (${String(err)})`, { to: 'debug' })
+  }
+}
+
 function poseNow(): Pose {
   const now = Date.now()
   if (reaction && now - reaction.ts < reaction.ms && (reaction.name === 'sad' || reaction.name === 'happy')) return reaction.name
@@ -240,7 +249,7 @@ function animate($: EngineInterface): void {
 async function arrive($: EngineInterface): Promise<void> {
   if (ownPath !== '') return
   ownPath = statePath.replace(/\.json$/, `-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.json`)
-  chat = (await $.env.get('CLAUDE_CODE_HOST_SESSION_ID').catch(() => undefined)) ?? ''
+  if (!isTerminal) chat = (await $.env.get('CLAUDE_CODE_HOST_SESSION_ID').catch(() => undefined)) ?? ''
   moodSince = Date.now()
   // The desktop app starts one of these per session, so there the window itself waves, once per run of the app.
   if (isTerminal && pal === 'window') gesture = { name: 'wave', ts: moodSince }
@@ -438,6 +447,7 @@ export const register: Register = on => {
     if (e.reason !== 'aborted' && agents.size === 0) { // with subagents at work it goes on by itself
       finished = Date.now()
       void writeState($) // the reply may take a while to be retold
+      if (chat !== '' && !isOpen) void notice($)
     }
     if (ownPath !== '' && e.reason === 'answer' && e.answer.trim() !== '') {
       void handOver($, e.answer)

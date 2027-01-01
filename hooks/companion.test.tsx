@@ -350,6 +350,25 @@ test('she hears when a chat of the desktop app is done, not when it was stopped 
   expect(last().finished > 0).toBe(true)
 })
 
+for (const isHidden of [true, false]) {
+  test(`a chat that is done ${isHidden ? 'asks for a Windows notification while she is closed' : 'leaves the telling to her while she is open'}`, async ($, on) => {
+    const launches: string[][] = []
+    on('command.register', () => ({ value: { command: 'companion' } }))
+    on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+    on('process.spawn', async function* (_, e) { launches.push(e.argv.slice(3)); return { value: { code: 0, signal: null } } })
+    on('store.get', (_, e) => ({ value: e.key === 'hidden' ? isHidden : undefined }))
+    on('env.get', () => ({ value: 'local_1' }))
+    on('fs.write', () => ({ value: undefined }))
+    on('clock.every', () => ({ value: undefined }))
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('turn.complete', (_, e) => ({ text: e.answer }))
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await $.turn.complete({ durationMs: 5, isAborted: false, turnId: 't1', answer: '', reason: 'answer' })
+    await new Promise(r => setTimeout(r, 20))
+    expect(launches).toEqual(isHidden ? [['notice', 'local_1']] : [[]])
+  })
+}
+
 for (const isJoined of [false, true]) {
   test(isJoined ? 'a session the desktop app joins after its start gets her' : 'a background run does not open her, and its reply is neither retold nor read', async ($, on) => {
     const writes: string[] = []

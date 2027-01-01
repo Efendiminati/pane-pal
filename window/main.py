@@ -1,6 +1,6 @@
 """pane-pal window: a small frameless window with a see-through background running the avatar.
 
-Usage: pythonw main.py <state.json> [close]
+Usage: pythonw main.py <state.json> [close | notice <chat>]
 Every Claude Code session writes its own state-<id>.json next to <state.json> (which 0.15.2 and older share);
 the page reads them through state() below.
 Settings live next to it in window.json, uploaded avatars and animations in models/ and animations/.
@@ -27,6 +27,7 @@ import urllib.parse
 import urllib.request
 import wave
 from ctypes import wintypes
+from xml.sax.saxutils import escape
 
 # Speech has to start without a click on the page first.
 os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--autoplay-policy=no-user-gesture-required")
@@ -54,6 +55,7 @@ DEFAULTS = {
     "scale": 100,
     "opacity": 100,
     "alerts": True,  # she tells when a chat is done that nobody looks at
+    "notice": False,  # with her closed, a Windows notification tells it instead
     "hover": "off",  # what she does when the mouse comes over her
     "background": "transparent",
     "background_color": "#1d2230",
@@ -615,6 +617,40 @@ def is_busy_screen():
     return state.value in (2, 3, 4)
 
 
+# Windows shows notifications of known programs only; PowerShell is one on every machine.
+TOAST = r"""
+$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+$null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom, ContentType = WindowsRuntime]
+$xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+$xml.LoadXml($env:PANE_PAL_TOAST)
+$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show((New-Object Windows.UI.Notifications.ToastNotification $xml))
+"""
+
+
+def notice(chat):
+    """A Windows notification that a chat is done, for when she is closed. A click on it opens the chat."""
+    settings = Settings()
+    if not CHAT.fullmatch(chat) or not (settings["notice"] and settings["alerts"]):
+        return
+    try:
+        socket.create_connection(("127.0.0.1", PORT), timeout=1).close()
+        return  # she is there after all, and tells it herself
+    except OSError:
+        pass
+    title = title_of(chat)
+    if page_in_front() in ("", title):
+        return  # someone looks at it
+    xml = (f'<toast activationType="protocol" launch="{chat_link(chat)}"><visual><binding template="ToastGeneric">'
+           f"<text>✓ {escape(title or 'Claude')}</text></binding></visual></toast>")
+    subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", TOAST], env={**os.environ, "PANE_PAL_TOAST": xml},
+                   stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
+
+
+def chat_link(chat):
+    return f"claude://claude.ai/epitaxy/{chat}"
+
+
 def is_shown(hwnd):
     cloaked = ctypes.c_int()  # set while the window is on another virtual desktop
     dwmapi.DwmGetWindowAttribute(HWND(hwnd), 14, ctypes.byref(cloaked), 4)
@@ -815,7 +851,7 @@ class Placer(threading.Thread):
         if name:
             self.alerts.pop(name)
             user32.AllowSetForegroundWindow(-1)  # the click was hers, the window to come up is Claude's
-            os.startfile(f"claude://claude.ai/epitaxy/{name}")
+            os.startfile(chat_link(name))
 
     def covered(self, p):
         """Whether another window lies over hers at this point. Hers may let the mouse through, so Windows does not say."""
@@ -1177,6 +1213,8 @@ def make_way(guard, settings, close):
 def main():
     if sys.argv[2:] == ["close"]:
         return send_away()
+    if sys.argv[2:3] == ["notice"]:
+        return notice(sys.argv[3])
     guard = claim()
     if not guard:
         return
