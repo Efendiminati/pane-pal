@@ -1,6 +1,6 @@
 """pane-pal window: a small frameless window with a see-through background running the avatar.
 
-Usage: pythonw main.py <state.json> [close | notice <chat>]
+Usage: pythonw main.py <state.json> [close | notice <chat> <kind>]
 Every Claude Code session writes its own state-<id>.json next to <state.json> (which 0.15.2 and older share);
 the page reads them through state() below.
 Settings live next to it in window.json, uploaded avatars and animations in models/ and animations/.
@@ -54,7 +54,7 @@ DEFAULTS = {
     "width": 260, "height": 360,  # before scale and display scaling
     "scale": 100,
     "opacity": 100,
-    "alerts": True,  # she tells when a chat is done that nobody looks at
+    "alerts": True,  # she tells when a chat that nobody looks at is done, or waits for an answer
     "notice": False,  # with her closed, a Windows notification tells it instead
     "hover": "off",  # what she does when the mouse comes over her
     "background": "transparent",
@@ -168,6 +168,7 @@ WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, HWND, wintypes.LPARAM)
 GWL_EXSTYLE, WS_EX_TOPMOST, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = -20, 0x8, 0x80, 0x40000
 CLICK_THROUGH = 0x80000 | 0x20  # WS_EX_LAYERED and WS_EX_TRANSPARENT: the mouse reaches what is behind
 CHAT = re.compile(r"local_[0-9a-f-]{36}")  # the desktop app's id of a session
+NEWS = {"permission": "⚠ Needs your OK: ", "question": "? Asks you: ", "done": "✓ "}  # the most urgent first
 ALERT_S = 20  # how long she stands on the screen with news, counted only while someone uses the computer
 HOLD_S = 0.3  # Ctrl held this long makes her touchable; a shortcut is over sooner
 SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = 0x1, 0x2, 0x10
@@ -628,10 +629,10 @@ $app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell
 """
 
 
-def notice(chat):
-    """A Windows notification that a chat is done, for when she is closed. A click on it opens the chat."""
+def notice(chat, kind):
+    """A Windows notification with the news of a chat, for when she is closed. A click on it opens the chat."""
     settings = Settings()
-    if not CHAT.fullmatch(chat) or not (settings["notice"] and settings["alerts"]):
+    if not CHAT.fullmatch(chat) or kind not in NEWS or not (settings["notice"] and settings["alerts"]):
         return
     try:
         socket.create_connection(("127.0.0.1", PORT), timeout=1).close()
@@ -642,7 +643,7 @@ def notice(chat):
     if page_in_front() in ("", title):
         return  # someone looks at it
     xml = (f'<toast activationType="protocol" launch="{chat_link(chat)}"><visual><binding template="ToastGeneric">'
-           f"<text>✓ {escape(title or 'Claude')}</text></binding></visual></toast>")
+           f"<text>{NEWS[kind]}{escape(title or 'Claude')}</text></binding></visual></toast>")
     subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", TOAST], env={**os.environ, "PANE_PAL_TOAST": xml},
                    stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
 
@@ -681,8 +682,8 @@ class Placer(threading.Thread):
         self.ctrl_since = None
         self.chats = Chats()
         self.opened = time.time() * 1000
-        self.told = {}  # chat: when it was done, the last time she heard of it
-        self.alerts = {}  # chat: its title, for those that are done and not looked at yet
+        self.told = {}  # chat: the time of its last news she heard
+        self.alerts = {}  # chat: its news and title, for those not looked at yet
         self.alert_left = 0  # seconds she still stands on the screen with them
         self.away = None  # the corner she comes to then, while Claude is not in front; undocked she only comes to the top
         self.page = None  # the chat in front when last looked
@@ -812,23 +813,24 @@ class Placer(threading.Thread):
                 user32.SetWindowPos(self.hwnd, above, 0, 0, 0, 0, flags)
 
     def hear(self, seconds):
-        """Keeps track of the chats that are done and not looked at, and of where she tells about them."""
+        """Keeps track of the chats with news that nobody looked at, and of where she tells about them."""
         page = page_in_front()
-        for chat in self.chats.all():
-            name, done = chat.get("chat"), chat.get("finished") or 0
-            if not isinstance(name, str) or not CHAT.fullmatch(name):
-                continue
-            if done > self.told.get(name, self.opened):
-                self.told[name] = done
+        latest = {}  # a chat that was opened again has the file of its last run too
+        for chat in sorted(self.chats.all(), key=lambda c: c.get("ts") or 0):
+            if isinstance(chat.get("chat"), str) and CHAT.fullmatch(chat["chat"]):
+                latest[chat["chat"]] = chat.get("news") or {}
+        for name, news in latest.items():
+            if news.get("kind") not in NEWS:
+                self.alerts.pop(name, None)  # it went on, or was answered
+            elif news["ts"] > self.told.get(name, self.opened):
+                self.told[name] = news["ts"]
                 if self.settings["alerts"]:
-                    self.alerts[name] = ""
+                    self.alerts[name] = {"kind": news["kind"], "title": ""}
                     self.alert_left = ALERT_S
-            if (chat.get("hush") or 0) > done:
-                self.alerts.pop(name, None)  # it went on
-        for name in list(self.alerts):
-            if not self.alerts[name] or page != self.page:  # the record is large, and titles seldom change
-                self.alerts[name] = title_of(name) or self.alerts[name]
-            if page is not None and self.alerts[name] in ("", page):
+        for name, alert in list(self.alerts.items()):
+            if not alert["title"] or page != self.page:  # the record is large, and titles seldom change
+                alert["title"] = title_of(name) or alert["title"]
+            if page is not None and alert["title"] in ("", page):
                 del self.alerts[name]  # someone looks at it
         self.page = page
         if self.alerts and pid_of(user32.GetForegroundWindow() or 0) == os.getpid():
@@ -845,11 +847,15 @@ class Placer(threading.Thread):
             user32.GetMonitorInfoW(ctypes.c_void_p(user32.MonitorFromRect(ctypes.byref(near), 2)), info)
             self.away = tuple(ctypes.c_long(v).value for v in info[7:9])
 
+    def urgent(self):
+        """The chats with news, those that wait for an answer first."""
+        return dict(sorted(list(self.alerts.items()), key=lambda a: list(NEWS).index(a[1]["kind"])))
+
     def open_alert(self):
         """Goes to the chat she tells about."""
-        name = next(iter(self.alerts), None)
+        name = next(iter(self.urgent()), None)
         if name:
-            self.alerts.pop(name)
+            self.alerts.pop(name, None)
             user32.AllowSetForegroundWindow(-1)  # the click was hers, the window to come up is Claude's
             os.startfile(chat_link(name))
 
@@ -982,7 +988,7 @@ class Api:
         if self._placer.greeting:
             chats.append({"id": "app", "gesture": {"name": "wave", "ts": self._placer.greeting}})
         return json.dumps({"chats": chats, "settings": self._settings.values, "files": self._files,
-                           "action": self._action, "panel": bool(self._panel), "alerts": list(self._placer.alerts.values())})
+                           "action": self._action, "panel": bool(self._panel), "alerts": [{"kind": a["kind"], "text": NEWS[a["kind"]] + (a["title"] or "Claude")} for a in self._placer.urgent().values()]})
 
     def settings(self):
         return json.dumps({
@@ -1214,7 +1220,7 @@ def main():
     if sys.argv[2:] == ["close"]:
         return send_away()
     if sys.argv[2:3] == ["notice"]:
-        return notice(sys.argv[3])
+        return notice(*sys.argv[3:5])
     guard = claim()
     if not guard:
         return

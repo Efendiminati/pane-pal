@@ -20,6 +20,7 @@ const DRAWN: Record<Mood, Pose> = {
   idle: 'idle', listening: 'idle', thinking: 'thinking', planning: 'thinking', reading: 'thinking', searching: 'thinking',
   working: 'working', waiting: 'working', delegating: 'working', compacting: 'working', speaking: 'speaking',
 }
+const APPROVALS = new Set(['permission prompt', 'sandbox request', 'worker request']) // what else a chat waits on counts as a question
 const PERSON = new Set(['composer', 'bridge', 'sdk', 'unclassified']) // where a prompt the person sent can come from
 
 const PROMPT_ROWS = 5 // the prompt with its rules and footer, which she stands on
@@ -44,7 +45,9 @@ let statePath = '' // names the plugin's data folder to the window
 let ownPath = '' // what this session tells the window; every session has its own file
 let writtenAt = 0
 let chat = '' // the desktop app's own id for this session, which opens it
-let finished = 0 // when Claude was last done here, for her to tell someone who looks elsewhere
+type News = 'done' | 'permission' | 'question'
+let news: { kind: News; ts: number } | null = null // what she tells someone who looks elsewhere, until it is no longer so
+let questions = 0 // the open calls that ask the person something
 let mood: Mood = 'idle'
 let moodSince = 0
 let activeTools = 0
@@ -124,7 +127,7 @@ async function writeState($: EngineInterface): Promise<void> {
   written = new Promise<void>(r => { done = r })
   await before
   writtenAt = Date.now()
-  await $.fs.write(ownPath, JSON.stringify({ state: mood, ts: writtenAt, reaction, gesture, say, hush, chat, finished })).catch(() => {}) // the next one says it all again
+  await $.fs.write(ownPath, JSON.stringify({ state: mood, ts: writtenAt, reaction, gesture, say, hush, chat, news })).catch(() => {}) // the next one says it all again
   done()
 }
 
@@ -198,10 +201,16 @@ function launchWindow($: EngineInterface, open = true): void {
   })()
 }
 
-/** With her closed, a Windows notification can say that this chat is done: main.py knows whether that is wanted. */
-async function notice($: EngineInterface): Promise<void> {
+function tell($: EngineInterface, kind: News): void {
+  news = { kind, ts: Date.now() }
+  void writeState($)
+  if (chat !== '' && !isOpen) void notice($, kind)
+}
+
+/** With her closed, a Windows notification can say it: main.py knows whether that is wanted. */
+async function notice($: EngineInterface, kind: News): Promise<void> {
   try {
-    for await (const _ of $.process.spawn({ argv: ['pythonw', `${$.plugin.root}/window/main.py`, statePath, 'notice', chat] }));
+    for await (const _ of $.process.spawn({ argv: ['pythonw', `${$.plugin.root}/window/main.py`, statePath, 'notice', chat, kind] }));
   } catch (err) {
     $.ui.log(`pane-pal: no notification (${String(err)})`, { to: 'debug' })
   }
@@ -364,10 +373,12 @@ export const register: Register = on => {
       isTurn = true
       begun.clear()
       activeTools = 0
+      questions = 0
       writing.abort()
       writing = new AbortController()
       say = null
       hush = Date.now()
+      news = null
       mood = between()
       moodSince = hush
       void writeState($)
@@ -392,7 +403,14 @@ export const register: Register = on => {
     if (e.status === 'waiting') {
       askedAt = Date.now()
       setMood($, 'listening')
-    } else if (mood === 'listening') setMood($, activeTools > 0 ? 'working' : between())
+      tell($, questions === 0 && APPROVALS.has(e.waitingFor ?? '') ? 'permission' : 'question')
+    } else {
+      if (news && news.kind !== 'done') { // answered
+        news = null
+        void writeState($)
+      }
+      if (mood === 'listening') setMood($, activeTools > 0 ? 'working' : between())
+    }
     return next(e)
   })
 
@@ -402,6 +420,7 @@ export const register: Register = on => {
     const calledAt = Date.now()
     isTurn = true
     activeTools++
+    if (e.tool === 'AskUserQuestion') questions++
     if (mood !== 'listening') setMood($, toolMood(e.tool))
     try {
       const ran = await next(e)
@@ -414,6 +433,7 @@ export const register: Register = on => {
     } finally {
       begun.delete(id)
       activeTools = Math.max(0, activeTools - 1)
+      if (e.tool === 'AskUserQuestion') questions = Math.max(0, questions - 1)
       if (activeTools === 0 && isTurn) setMood($, between())
     }
   }).catch(($, e, next) => next(e))
@@ -444,11 +464,8 @@ export const register: Register = on => {
       return done
     }
     isTurn = false
-    if (e.reason !== 'aborted' && agents.size === 0) { // with subagents at work it goes on by itself
-      finished = Date.now()
-      void writeState($) // the reply may take a while to be retold
-      if (chat !== '' && !isOpen) void notice($)
-    }
+    // With subagents at work it goes on by itself. Told at once: the reply may take a while to be retold.
+    if (e.reason !== 'aborted' && agents.size === 0) tell($, 'done')
     if (ownPath !== '' && e.reason === 'answer' && e.answer.trim() !== '') {
       void handOver($, e.answer)
       return done
@@ -466,6 +483,7 @@ export const register: Register = on => {
   on('session.end', async ($, e, next) => {
     isTurn = false
     agents.clear()
+    if (news?.kind !== 'done') news = null // nobody can answer it any more
     mood = 'idle'
     moodSince = Date.now()
     if (e.reason === 'prompt_input_exit' || e.reason === 'logout' || e.reason === 'other') gesture = { name: 'bye', ts: moodSince }

@@ -54,12 +54,13 @@ window.avoid = how => {
   arrange();
 };
 
-/** The chats that are done and not looked at yet: she waves and shows the name of the first. */
-function tell(titles) {
-  const text = titles.length ? `${titles[0] || 'Claude'}${titles.length > 1 ? `  +${titles.length - 1}` : ''}` : '';
+/** The chats with news that nobody looked at yet: she waves and shows the first. */
+function tell(alerts) {
+  const text = alerts.length ? `${alerts[0].text}${alerts.length > 1 ? `  +${alerts.length - 1}` : ''}` : '';
   if (news.hidden === !text && news.textContent === text) return;
   if (news.hidden) { engine.wake(); engine.cueGesture('wave'); }
   news.textContent = text;
+  news.dataset.kind = alerts[0]?.kind ?? '';
   news.hidden = !text;
 }
 
