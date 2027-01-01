@@ -1828,6 +1828,21 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     resetCamera() {
       applyCameraFraming();
     },
+    /** Where she looks when the cursor does not say: -1 to 1, right and up. */
+    lookAt(x, y) {
+      targetGazeX = x;
+      targetGazeY = y;
+    },
+    /** How far down the picture her eyes end, from 0 (top) to 1. */
+    eyeLine() {
+      const bones = currentVrm?.humanoid;
+      const eye = bones?.getRawBoneNode('leftEye');
+      const bone = eye ?? bones?.getRawBoneNode('head');
+      if (!bone) return 1;
+      bone.getWorldPosition(tmpHeadPos);
+      tmpHeadPos.y += eye ? -0.035 : 0.03;
+      return THREE.MathUtils.clamp((1 - tmpHeadPos.project(camera).y) / 2, 0, 1);
+    },
     setOrbitEnabled(enabled) {
       controls.enabled = Boolean(enabled);
     },

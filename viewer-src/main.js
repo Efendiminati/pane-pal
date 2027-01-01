@@ -25,17 +25,40 @@ let lastTs = 0;
 let lastReactionTs = openedAt;
 let lastGestureTs = 0;
 let lastAction = 0;
+let avoiding = ''; // the hover setting while the mouse is over her
 let posing = 0; // the pose shown from the settings page, until its time is up
 
 const speaker = createSpeaker({ engine, api, settings: () => settings, onDone: done });
 const replies = createReplies({ read: reply, stop: hush, since: openedAt }); // one from before the window opened stays unread
+
+/** What she does now. Ducked away she only looks, wide awake: idle would have her bored. */
+function pose() {
+  engine.setAgentState(avoiding === 'peek' ? 'listening' : talking ? 'speaking' : mood);
+}
+
+/** Out of the mouse's way: see-through, or down until only her eyes show over the edge. */
+function arrange() {
+  stage.style.opacity = settings.opacity / 100 * (avoiding === 'ghost' ? 0.15 : 1);
+  stage.style.transform = avoiding === 'peek' ? `translateY(${(1 - engine.eyeLine()) * 100}%)` : '';
+}
+
+/** main.py calls this when the mouse comes over her and when it leaves. */
+window.avoid = how => {
+  avoiding = how;
+  if (how === 'peek') {
+    engine.wake();
+    engine.lookAt(0, 0.2);
+  }
+  pose();
+  arrange();
+};
 
 function hush() {
   replyId++;
   if (!talking) return;
   talking = false;
   speaker.stop();
-  engine.setAgentState(mood);
+  pose();
 }
 
 /** The reply is read: on to the next chat's, if one waits. */
@@ -47,7 +70,7 @@ function done() {
 function speak(text) {
   const mine = replyId;
   talking = true;
-  engine.setAgentState('speaking');
+  pose();
   void speaker.say(text).catch(() => { if (mine === replyId) done(); });
 }
 
@@ -93,7 +116,6 @@ function applySettings(next) {
   if (text === applied) return;
   applied = text;
   settings = next;
-  stage.style.opacity = next.opacity / 100;
   document.body.className = next.background;
   document.body.style.background = next.background === 'custom' ? next.background_color : '';
   engine.setSettings({ ...next, background: 'transparent', appearance_overrides: next.appearance }, true);
@@ -122,7 +144,7 @@ const actions = {
   pose(name) {
     engine.setAgentState(name);
     clearTimeout(posing);
-    posing = setTimeout(() => { posing = 0; engine.setAgentState(talking ? 'speaking' : mood); }, 9000);
+    posing = setTimeout(() => { posing = 0; pose(); }, 9000);
   },
   stop: () => engine.stopAnimation(),
   react: emotion => feel({ emotion }),
@@ -157,6 +179,7 @@ async function poll() {
     files = s.files;
     applySettings(s.settings);
     void showModel();
+    arrange(); // her head moves, and so does the line she ducks to
     if (s.action.id !== lastAction) { lastAction = s.action.id; void act(s.action); }
     const now = follow(s.chats, Date.now());
     replies.update(s.chats);
@@ -164,7 +187,7 @@ async function poll() {
       lastTs = now.ts;
       mood = now.state;
       if (mood !== 'idle') engine.wake();
-      if (!talking && !posing) engine.setAgentState(mood);
+      if (!talking && !posing) pose();
     }
     if (now.reaction?.ts > lastReactionTs) {
       lastReactionTs = now.reaction.ts;

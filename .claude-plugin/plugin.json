@@ -1,6 +1,6 @@
 {
   "name": "pane-pal",
-  "version": "0.16.1",
+  "version": "0.17.0",
   "description": "A live 3D anime companion that sits on the Claude window, reads replies aloud and acts out what Claude Code is doing: reads a book while it reads files, types while editing, hands papers to subagents, talks when a reply lands, gets bored and falls asleep when left alone.",
   "author": { "name": "Efendiminati", "url": "https://github.com/Efendiminati" },
   "repository": "https://github.com/Efendiminati/pane-pal",
