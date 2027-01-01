@@ -56,7 +56,7 @@ In the desktop app, where `/plugin` does not run: click + next to the prompt box
 
 Requirements (Windows): Python 3 with `pywebview` (`python -m pip install pywebview`) and the Microsoft Edge WebView2 runtime, which ships with Windows 11.
 
-In the desktop app the window opens by itself at session start. The small "panepal" button under the message box turns her off and on (dim while she is hidden); hidden, she stays away in new sessions too. `/companion` also brings her back. One window serves every open session: she acts out the busy one you started last. A newer version replaces the one that is open.
+In the desktop app the window opens by itself at session start. The small "panepal" button under the message box turns her off and on (dim while she is hidden); hidden, she stays away in new sessions too. `/companion` also brings her back. One window serves every open session: she acts out the busy one you started last. Runs without a screen, such as `claude -p`, neither open her nor get read aloud. A newer version replaces the one that is open.
 
 ## In the terminal
 

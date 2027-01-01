@@ -320,6 +320,41 @@ test('a session writes to a file of its own', async ($, on) => {
   expect(/[\\/]state-\w{8,}\.json$/.test([...paths][0]!)).toBe(true)
 })
 
+for (const isJoined of [false, true]) {
+  test(isJoined ? 'a session the desktop app joins after its start gets her' : 'a background run does not open her, and its reply is neither retold nor read', async ($, on) => {
+    const writes: string[] = []
+    let launches = 0
+    let asked = 0
+    on('command.register', () => ({ value: { command: 'companion' } }))
+    on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+    on('process.spawn', async function* () { launches++; return { value: { code: 0, signal: null } } })
+    on('fs.read', () => ({ value: '{"open":true}' }))
+    on('fs.write', (_, e) => { writes.push(e.text); return { value: undefined } })
+    on('store.get', () => ({ value: undefined }))
+    on('clock.every', () => ({ value: undefined }))
+    on('session.surfaces', () => ({ value: [] }))
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('session.attach', (_, e) => ({ clientId: e.clientId }))
+    on('turn.start', (_, e) => ({ turnId: e.turnId }))
+    on('turn.complete', (_, e) => ({ text: e.answer }))
+    on('model.complete', () => {
+      asked++
+      return { value: { isAnswered: true, text: '{"speech":"Done.","emotion":"happy"}', usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } }
+    })
+
+    await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+    expect(launches).toBe(0)
+    if (isJoined) for (const clientId of ['desktop:default', 'again']) await $.session.attach({ surface: 'desktop', clientId })
+    await $.turn.start({ text: 'go', turnId: 't1' })
+    await $.turn.complete({ durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer', answer: 'It is done. '.repeat(40) })
+    await new Promise(r => setTimeout(r, 50))
+    expect(launches).toBe(isJoined ? 1 : 0)
+    expect(asked).toBe(isJoined ? 1 : 0)
+    expect(writes.some(w => w.includes('"speech":"Done."'))).toBe(isJoined)
+    expect(writes.length > 0).toBe(isJoined)
+  })
+}
+
 /** Reads replies like the window does, and keeps a log of it. */
 function reader() {
   const log: string[] = []
