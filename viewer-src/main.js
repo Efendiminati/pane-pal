@@ -180,6 +180,7 @@ async function poll() {
     applySettings(s.settings);
     void showModel();
     arrange(); // her head moves, and so does the line she ducks to
+    if (settings.hover !== 'off' && !avoiding) void api().shape(engine.bodyShape());
     if (s.action.id !== lastAction) { lastAction = s.action.id; void act(s.action); }
     const now = follow(s.chats, Date.now());
     replies.update(s.chats);

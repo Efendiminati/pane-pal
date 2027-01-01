@@ -1843,6 +1843,29 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       tmpHeadPos.y += eye ? -0.035 : 0.03;
       return THREE.MathUtils.clamp((1 - tmpHeadPos.project(camera).y) / 2, 0, 1);
     },
+    /** Roughly where she is in the picture: thick lines [x1, y1, x2, y2, radius], in picture heights from the top left. */
+    bodyShape() {
+      const bones = currentVrm?.humanoid;
+      const at = name => bones?.getRawBoneNode(name)?.getWorldPosition(new THREE.Vector3());
+      const head = at('head');
+      const hips = at('hips');
+      if (!head || !hips) return [];
+      const size = head.distanceTo(hips); // the thickness below is in this unit, so it fits small and tall models
+      const perMeter = 1 / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+      const line = (from, to, thick) => {
+        if (!from || !to) return [];
+        const depth = -from.clone().applyMatrix4(camera.matrixWorldInverse).z;
+        const [a, b] = [from, to].map(p => p.clone().project(camera));
+        return [[(a.x + 1) / 2 * camera.aspect, (1 - a.y) / 2, (b.x + 1) / 2 * camera.aspect, (1 - b.y) / 2, thick * size * perMeter / Math.max(depth, 0.1)]];
+      };
+      const skull = head.clone().setY(head.y + size * 0.2);
+      return [
+        ...line(skull, skull, 0.28),
+        ...line(head, hips, 0.3), // with her hair and clothes
+        ...['left', 'right'].flatMap(side => [['UpperArm', 'LowerArm', 0.2], ['LowerArm', 'Hand', 0.13], ['UpperLeg', 'LowerLeg', 0.24], ['LowerLeg', 'Foot', 0.18]]
+          .flatMap(([from, to, thick]) => line(at(side + from), at(side + to), thick))),
+      ];
+    },
     setOrbitEnabled(enabled) {
       controls.enabled = Boolean(enabled);
     },

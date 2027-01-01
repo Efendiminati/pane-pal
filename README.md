@@ -91,7 +91,7 @@ Her frames in `ascii/girl.json` are made from pictures of the 3D avatar by `tool
 - **Drag** her anywhere, **scroll** over her to resize, **click** her for a headpat (this also stops her reading).
 - **Shift + drag** turns the camera around her, **Ctrl + scroll** moves it closer or further.
 - **Right-click** her for settings. Changes show at once; double-click a slider for its default.
-- In the way? "Mouse over her" on the Window page has her **turn see-through** or **duck until only her eyes peek over the edge** while the mouse is over her, and clicks go to what is behind. Hold **Ctrl** over her to click, drag or right-click her then.
+- In the way? "Mouse over her" on the Window page has her **turn see-through** or **duck until only her eyes peek over the edge** while the mouse is on her, and clicks go to what is behind, also in the empty space around her. Hold **Ctrl** over her to click, drag or right-click her then.
 
 | Page | What you can change |
 |---|---|
