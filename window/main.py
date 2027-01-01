@@ -481,7 +481,7 @@ class Azelma:
             process.kill()
 
 
-# Her laughs in window/laughs (made with Chatterbox Turbo from a sample of azelma), and the second from which she may speak again: what is left is her catching her breath.
+# Her laughs in window/laughs (made with Chatterbox Turbo from a sample of azelma), and the second at which the laughing stops: what is left is her catching her breath.
 LAUGHS = [("1.wav", 0.81), ("2.wav", 1.41), ("3.wav", 1.45)]
 
 
@@ -504,9 +504,9 @@ def trimmed(sound, rate):
 
 
 def joined(before, laugh, after, resume, rate):
-    """One sound in which the laugh's breath starts under the last word and its end runs out under the next one."""
+    """One sound in which the laugh's breath starts under the last word and she waits a moment after it."""
     start = max(0, len(before) - rate * 12 // 100)
-    after_at = start + resume + rate // 10
+    after_at = start + resume + rate // 2  # half a second to get over it
     spoken = max(map(abs, before or after), default=0)
     gain = min(1.6, max(0.5, 0.9 * spoken / max(map(abs, laugh)))) if spoken else 1
     out = array.array("i", bytes(4 * max(start + len(laugh), after_at + len(after) if after else 0)))
