@@ -49,6 +49,17 @@ export function spokenParts(text) {
   return parts;
 }
 
+/** Each laugh together with the words around it: azelma says those in one take, so that no cut is heard. */
+export function withLaughs(parts) {
+  const lines = [];
+  for (let i = 0; i < parts.length; i++) {
+    if (!parts[i].laugh) { lines.push(parts[i]); continue; }
+    const around = [lines.at(-1)?.say && !lines.at(-1).laugh ? lines.pop() : null, parts[i], parts[i + 1] && !parts[i + 1].laugh ? parts[++i] : null];
+    lines.push({ around });
+  }
+  return lines;
+}
+
 export function createSpeaker({ engine, api, settings, onDone }) {
   let run = 0; // a newer reply or stop() makes older runs give up
   let audio = null;
@@ -101,7 +112,7 @@ export function createSpeaker({ engine, api, settings, onDone }) {
     });
   }
 
-  function sayAudio(sound) {
+  function sayAudio(sound, laughsAt = Infinity) {
     context ??= new AudioContext();
     // WAV is azelma, who cannot speak slower: main.py raises her pitch by speeding her up, and playing
     // her that much slower gives the time back, because the browser keeps the pitch.
@@ -132,6 +143,7 @@ export function createSpeaker({ engine, api, settings, onDone }) {
         loudness.gain.value = settings().volume / 100;
         audio.playbackRate = settings().rate / 100 / sped;
         engine.setLipSync(mouthFrom(bins));
+        if (audio.currentTime >= laughsAt) { laughsAt = Infinity; engine.cueGesture('laugh'); }
       }, 16);
       audio.onended = audio.onerror = finish;
       stopCurrent = () => { audio.pause(); finish(); };
@@ -158,19 +170,34 @@ export function createSpeaker({ engine, api, settings, onDone }) {
     const mine = run;
     api().note('');
     const text = cleanText(raw, settings().strip_code);
-    const parts = spokenParts(text);
+    const lines = settings().azelma ? withLaughs(spokenParts(text)) : spokenParts(text);
     // A laugh alone has no language: it takes the reply's, so that the voice stays the same.
-    const languageAt = i => languageFor(parts[i].laugh ? text : parts[i].say);
+    const languageOfPart = part => languageFor(part.laugh || part.around ? text : part.say);
     const made = settings().azelma || settings().local || settings().online; // audio from Python instead of an installed voice
-    const fetchPart = i => (made && i < parts.length ? api().tts(parts[i].say, languageAt(i)) : Promise.resolve(''));
-    let next = fetchPart(0);
-    for (let i = 0; i < parts.length && mine === run; i++) {
+    const fetchPart = part => {
+      if (!made || !part) return Promise.resolve('');
+      if (!part.around) return api().tts(part.say, languageOfPart(part));
+      const [before, laugh, after] = part.around;
+      return api().laugh(before?.say ?? '', laugh.say.length > 8, after?.say ?? '', languageOfPart(part));
+    };
+    const play = (part, sound) => {
+      if (part.laugh) engine.cueGesture('laugh');
+      return within(part.say, sound ? sayAudio(sound) : sayInstalled(part.say, languageOfPart(part)));
+    };
+    let next = fetchPart(lines[0]);
+    for (let i = 0; i < lines.length && mine === run; i++) {
       const sound = await next;
       if (mine !== run) return;
-      next = fetchPart(i + 1);
-      const { say: words, laugh } = parts[i];
-      if (laugh) engine.cueGesture('laugh');
-      await within(words, sound ? sayAudio(sound) : sayInstalled(words, languageAt(i)));
+      next = fetchPart(lines[i + 1]);
+      if (!lines[i].around) { await play(lines[i], sound); continue; }
+      const parts = lines[i].around.filter(Boolean);
+      if (sound) { await within(parts.map(part => part.say).join(' '), sayAudio(sound.sound, sound.at)); continue; }
+      for (const part of parts) { // azelma could not: one after the other, in the voice that stands in
+        const spoken = await fetchPart(part);
+        if (mine !== run) return;
+        await play(part, spoken);
+        if (mine !== run) return;
+      }
     }
     if (mine === run) { stopCurrent = null; onDone(); }
   }
