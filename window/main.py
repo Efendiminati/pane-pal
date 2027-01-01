@@ -399,6 +399,7 @@ class Azelma:
         self.lock = threading.Lock()
         self.started = {}  # language: (process, when)
         self.laughs = 0  # the big ones so far: they take turns
+        self.laugher = None  # the process of laugher.py
 
     @staticmethod
     def program():
@@ -439,10 +440,43 @@ class Azelma:
 
     def say(self, text, lang, pitch):
         """WAV bytes. A higher pitch plays them faster, which the page undoes: see sayAudio in speech.js."""
+        if lang == "en":
+            threading.Thread(target=self.laugher_ready, daemon=True).start()  # so that it is there when she laughs
         return self.pack(*self.speak(text, lang), pitch)
+
+    def laugher_ready(self):
+        """Whether laugher.py can be asked. Starts it if Chatterbox is installed; that takes about half a minute."""
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{LAUGHER}/", timeout=1) as answer:
+                return answer.status == 200
+        except OSError:
+            pass
+        with self.lock:
+            if os.path.exists(CHATTERBOX) and (not self.laugher or self.laugher.poll() == 0):  # not again after a crash
+                self.laugher = subprocess.Popen(
+                    [CHATTERBOX, os.path.join(HERE, "laugher.py"), str(os.getpid())],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    creationflags=subprocess.CREATE_NO_WINDOW)
+        return False
+
+    def one_breath(self, before, big, after, pitch):
+        """What laugh() returns, said and laughed in one go by laugher.py, or None."""
+        # It only knows English, needs words around the laugh, and takes too long over long ones.
+        if not 0 < len(before + after) < 160 or not self.laugher_ready():
+            return None
+        request = urllib.request.Request(f"http://127.0.0.1:{LAUGHER}/", json.dumps(
+            {"before": before, "big": big, "after": after}).encode(), {"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=20) as answer, wave.open(io.BytesIO(answer.read())) as spoken:
+                return (self.pack(spoken.getframerate(), samples(spoken), pitch),
+                        float(answer.headers["Laughs-At"]) / 2 ** (pitch / 12))
+        except (OSError, EOFError, wave.Error):
+            return None
 
     def laugh(self, before, big, after, lang, pitch):
         """The words around a laugh and the laugh itself as one take: WAV bytes and the second at which she laughs."""
+        if lang == "en" and (made := self.one_breath(before, big, after, pitch)):
+            return made
         # A comma keeps her voice up: a full stop would close the sentence before the laugh.
         spoken = [self.speak(text, lang) if text else None
                   for text in (before + "," if before[-1:].isalnum() else before, after)]
@@ -479,7 +513,12 @@ class Azelma:
     def close(self):
         for process, _ in self.started.values():
             process.kill()
+        if self.laugher:
+            self.laugher.kill()
 
+
+LAUGHER = 8768  # the port of laugher.py
+CHATTERBOX = os.path.expanduser("~/MoneyPrinterTurbo/.venv-chatterbox/Scripts/python.exe")  # a Python with chatterbox-tts
 
 # Her laughs in window/laughs (made with Chatterbox Turbo from a sample of azelma), and the second at which the laughing stops: what is left is her catching her breath.
 LAUGHS = [("1.wav", 0.81), ("2.wav", 1.41), ("3.wav", 1.45)]
