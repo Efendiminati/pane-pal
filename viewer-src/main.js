@@ -6,6 +6,7 @@ import { createSpeaker } from './speech.js';
 
 const canvas = document.getElementById('c');
 const stage = document.getElementById('stage');
+const news = document.getElementById('news');
 // The models that ship with pane-pal: what the setting calls them, their file and their appearance key
 const BUNDLED = { '': ['./model-v2.vrm', 'built-in v2'], v1: ['./model.vrm', 'built-in'] };
 const api = () => window.pywebview?.api;
@@ -52,6 +53,26 @@ window.avoid = how => {
   pose();
   arrange();
 };
+
+/** The chats that are done and not looked at yet: she waves and shows the name of the first. */
+function tell(titles) {
+  const text = titles.length ? `${titles[0] || 'Claude'}${titles.length > 1 ? `  +${titles.length - 1}` : ''}` : '';
+  if (news.hidden === !text && news.textContent === text) return;
+  if (news.hidden) { engine.wake(); engine.cueGesture('wave'); }
+  news.textContent = text;
+  news.hidden = !text;
+}
+
+/** Where she is in her window, her news included, as thick lines: see bodyShape. */
+function shape() {
+  const parts = engine.bodyShape();
+  if (!news.hidden) {
+    const box = news.getBoundingClientRect();
+    const [h, r, y] = [innerHeight, box.height / 2, box.top + box.height / 2];
+    parts.push([(box.left + r) / h, y / h, (box.right - r) / h, y / h, r / h]);
+  }
+  return parts;
+}
 
 function hush() {
   replyId++;
@@ -180,7 +201,8 @@ async function poll() {
     applySettings(s.settings);
     void showModel();
     arrange(); // her head moves, and so does the line she ducks to
-    if (settings.hover !== 'off' && !avoiding) void api().shape(engine.bodyShape());
+    tell(s.alerts);
+    if ((settings.hover !== 'off' || !news.hidden) && !avoiding) void api().shape(shape());
     if (s.action.id !== lastAction) { lastAction = s.action.id; void act(s.action); }
     const now = follow(s.chats, Date.now());
     replies.update(s.chats);
@@ -221,7 +243,11 @@ window.addEventListener('pointermove', e => {
   if (!press || !(e.buttons & 1)) return;
   if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6) { press = null; api()?.drag(); }
 });
-window.addEventListener('pointerup', () => { press = null; orbit = null; });
+window.addEventListener('pointerup', () => {
+  if (press && !news.hidden) void api().open_alert();
+  press = null;
+  orbit = null;
+});
 window.addEventListener('wheel', e => {
   e.preventDefault();
   if (e.ctrlKey) api()?.set('camera_distance', settings.camera_distance + Math.sign(e.deltaY) * 0.08);

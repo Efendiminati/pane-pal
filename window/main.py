@@ -53,6 +53,7 @@ DEFAULTS = {
     "width": 260, "height": 360,  # before scale and display scaling
     "scale": 100,
     "opacity": 100,
+    "alerts": True,  # she tells when a chat is done that nobody looks at
     "hover": "off",  # what she does when the mouse comes over her
     "background": "transparent",
     "background_color": "#1d2230",
@@ -148,6 +149,7 @@ DIGEST = (
 user32 = ctypes.WinDLL("user32")
 dwmapi = ctypes.WinDLL("dwmapi")
 kernel32 = ctypes.WinDLL("kernel32")
+shell32 = ctypes.WinDLL("shell32")
 HWND = wintypes.HWND
 user32.GetWindow.restype = user32.GetForegroundWindow.restype = user32.MonitorFromRect.restype = ctypes.c_void_p
 user32.GetWindow.argtypes = [HWND, wintypes.UINT]
@@ -163,6 +165,8 @@ WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, HWND, wintypes.LPARAM)
 
 GWL_EXSTYLE, WS_EX_TOPMOST, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = -20, 0x8, 0x80, 0x40000
 CLICK_THROUGH = 0x80000 | 0x20  # WS_EX_LAYERED and WS_EX_TRANSPARENT: the mouse reaches what is behind
+CHAT = re.compile(r"local_[0-9a-f-]{36}")  # the desktop app's id of a session
+ALERT_S = 20  # how long she stands on the screen with news, counted only while someone uses the computer
 HOLD_S = 0.3  # Ctrl held this long makes her touchable; a shortcut is over sooner
 SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = 0x1, 0x2, 0x10
 HWND_TOPMOST, HWND_NOTOPMOST = -1, -2
@@ -575,6 +579,42 @@ def find_claude():
     return max(found)[1] if found else None
 
 
+def title_of(chat):
+    """What the desktop app calls a session, from its own record; "" when that cannot be read."""
+    for root in (r"%LOCALAPPDATA%\Claude-Data\*", r"%APPDATA%\Claude"):
+        for path in glob.iglob(os.path.join(os.path.expandvars(root), "claude-code-sessions", "*", "*", f"{chat}.json")):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    return str(json.load(f).get("title") or "")
+            except (OSError, ValueError):
+                pass  # being written right now
+    return ""
+
+
+def page_in_front():
+    """The chat shown in the Claude window someone is using, from its title; None in another program."""
+    front = user32.GetForegroundWindow()
+    if not front or exe_of(front) != "claude.exe":
+        return None
+    text = ctypes.create_unicode_buffer(512)
+    user32.GetWindowTextW(HWND(front), text, 512)
+    return re.sub(r"\s+\S\s+Claude$", "", text.value)  # "My chat — Claude"
+
+
+def idle_s():
+    """Seconds since the last key or mouse move."""
+    info = (wintypes.DWORD * 2)(8)  # LASTINPUTINFO: size, time
+    user32.GetLastInputInfo(info)
+    return ((kernel32.GetTickCount() - info[1]) & 0xFFFFFFFF) / 1000
+
+
+def is_busy_screen():
+    """A game, a film or a presentation fills the screen."""
+    state = ctypes.c_int()
+    shell32.SHQueryUserNotificationState(ctypes.byref(state))
+    return state.value in (2, 3, 4)
+
+
 def is_shown(hwnd):
     cloaked = ctypes.c_int()  # set while the window is on another virtual desktop
     dwmapi.DwmGetWindowAttribute(HWND(hwnd), 14, ctypes.byref(cloaked), 4)
@@ -603,6 +643,13 @@ class Placer(threading.Thread):
         self.shape = []  # see Api.shape
         self.looked, self.looked_at = None, 0  # where the mouse was when her eyes were last told, and when
         self.ctrl_since = None
+        self.chats = Chats()
+        self.opened = time.time() * 1000
+        self.told = {}  # chat: when it was done, the last time she heard of it
+        self.alerts = {}  # chat: its title, for those that are done and not looked at yet
+        self.alert_left = 0  # seconds she still stands on the screen with them
+        self.away = None  # the corner she comes to then, while Claude is not in front; undocked she only comes to the top
+        self.page = None  # the chat in front when last looked
         self.greeting = 0  # when she last waved hello, in ms
 
     def clear_background(self):
@@ -658,7 +705,7 @@ class Placer(threading.Thread):
             self.settings.update({"x": left + x, "y": top + y})
 
     def start_drag(self):
-        if self.settings["locked"]:
+        if self.settings["locked"] or (self.away and self.settings["dock"]):
             return
         p, r = wintypes.POINT(), rect_of(self.hwnd)
         user32.GetCursorPos(ctypes.byref(p))
@@ -690,6 +737,8 @@ class Placer(threading.Thread):
     def target(self, claude, w, h):
         """Top-left corner for the current settings."""
         s, dpi = self.settings, (user32.GetDpiForWindow(self.hwnd) or 96) / 96
+        if self.away and s["dock"]:
+            return self.away[0] - w - round(16 * dpi), self.away[1] - h
         if claude:
             r = rect_of(claude)
             dx = s["dock_dx"] if s["dock_dx"] is not None else round(-24 * dpi)
@@ -715,16 +764,58 @@ class Placer(threading.Thread):
         """Docked: directly above Claude, so whatever covers Claude covers her too."""
         topmost = bool(user32.GetWindowLongW(self.hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST)
         flags = SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
-        want = self.settings["on_top"]
-        if claude:
+        want = self.settings["on_top"] or bool(self.away)
+        if claude and not self.away:
             front = user32.GetForegroundWindow()
             want = bool(front) and (front == claude or pid_of(front) == os.getpid())
         if want != topmost:
             user32.SetWindowPos(self.hwnd, HWND_TOPMOST if want else HWND_NOTOPMOST, 0, 0, 0, 0, flags)
-        if claude and not want:
+        if claude and not want:  # so not while she is away
             above = user32.GetWindow(claude, 3)
             if above and above != self.hwnd and not user32.GetWindowLongW(above, GWL_EXSTYLE) & WS_EX_TOPMOST:
                 user32.SetWindowPos(self.hwnd, above, 0, 0, 0, 0, flags)
+
+    def hear(self, seconds):
+        """Keeps track of the chats that are done and not looked at, and of where she tells about them."""
+        page = page_in_front()
+        for chat in self.chats.all():
+            name, done = chat.get("chat"), chat.get("finished") or 0
+            if not isinstance(name, str) or not CHAT.fullmatch(name):
+                continue
+            if done > self.told.get(name, self.opened):
+                self.told[name] = done
+                if self.settings["alerts"]:
+                    self.alerts[name] = ""
+                    self.alert_left = ALERT_S
+            if (chat.get("hush") or 0) > done:
+                self.alerts.pop(name, None)  # it went on
+        for name in list(self.alerts):
+            if not self.alerts[name] or page != self.page:  # the record is large, and titles seldom change
+                self.alerts[name] = title_of(name) or self.alerts[name]
+            if page is not None and self.alerts[name] in ("", page):
+                del self.alerts[name]  # someone looks at it
+        self.page = page
+        if self.alerts and pid_of(user32.GetForegroundWindow() or 0) == os.getpid():
+            return  # a click on her or her settings: that is not leaving Claude
+        if not self.alerts or page is not None or self.alert_left <= 0 or is_busy_screen():
+            self.away = None
+            return
+        if idle_s() < 5:
+            self.alert_left -= seconds
+        if not self.away:
+            p, info = wintypes.POINT(), (wintypes.DWORD * 10)(40)  # the screen the mouse is on
+            user32.GetCursorPos(ctypes.byref(p))
+            near = wintypes.RECT(p.x, p.y, p.x + 1, p.y + 1)
+            user32.GetMonitorInfoW(ctypes.c_void_p(user32.MonitorFromRect(ctypes.byref(near), 2)), info)
+            self.away = tuple(ctypes.c_long(v).value for v in info[7:9])
+
+    def open_alert(self):
+        """Goes to the chat she tells about."""
+        name = next(iter(self.alerts), None)
+        if name:
+            self.alerts.pop(name)
+            user32.AllowSetForegroundWindow(-1)  # the click was hers, the window to come up is Claude's
+            os.startfile(f"claude://claude.ai/epitaxy/{name}")
 
     def covered(self, p):
         """Whether another window lies over hers at this point. Hers may let the mouse through, so Windows does not say."""
@@ -752,10 +843,12 @@ class Placer(threading.Thread):
         self.ctrl_since = (self.ctrl_since or now) if held else None
         mode, p, r = self.settings["hover"], wintypes.POINT(), rect_of(self.hwnd)
         user32.GetCursorPos(ctypes.byref(p))
-        active = mode != "off" and not self.drag and not (held and now - self.ctrl_since >= HOLD_S)
+        telling = bool(self.alerts)  # then a click on her opens the chat, so she stays put
+        active = (mode != "off" or telling) and not self.drag and not (held and now - self.ctrl_since >= HOLD_S)
         # It takes a little more to leave her than to reach her, so she does not flicker at the edge.
-        over = active and self.touches(p, r, 0.03 if self.avoiding else 0.005) and (bool(self.avoiding) or not self.covered(p))
-        through = active and (over or self.settings["background"] == "transparent")
+        on = active and self.touches(p, r, 0.03 if self.avoiding else 0.005)
+        over = on and not telling and (bool(self.avoiding) or not self.covered(p))
+        through = active and not (on and telling) and (over or self.settings["background"] == "transparent")
         if through != self.through:
             self.through = through
             style = user32.GetWindowLongW(self.hwnd, GWL_EXSTYLE)
@@ -794,7 +887,7 @@ class Placer(threading.Thread):
             return False
         if slow:
             self.greet(claude)
-        shown = not claude or is_shown(claude)
+        shown = bool(self.away) or not claude or is_shown(claude)
         if shown != self.visible:
             self.visible = shown
             user32.ShowWindow(self.hwnd, 4 if shown else 0)
@@ -825,6 +918,8 @@ class Placer(threading.Thread):
         tick = 0
         while self.step(tick % 60 == 0):
             tick += 1
+            if tick % 15 == 0:
+                self.hear(0.5)
             time.sleep(1 / 60 if self.drag else 1 / 30)
 
 
@@ -851,7 +946,7 @@ class Api:
         if self._placer.greeting:
             chats.append({"id": "app", "gesture": {"name": "wave", "ts": self._placer.greeting}})
         return json.dumps({"chats": chats, "settings": self._settings.values, "files": self._files,
-                           "action": self._action, "panel": bool(self._panel)})
+                           "action": self._action, "panel": bool(self._panel), "alerts": list(self._placer.alerts.values())})
 
     def settings(self):
         return json.dumps({
@@ -955,6 +1050,9 @@ class Api:
 
     def drag(self):
         self._placer.start_drag()
+
+    def open_alert(self):
+        self._placer.open_alert()
 
     def note(self, text):
         self._note = str(text)[:200]

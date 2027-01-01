@@ -91,6 +91,7 @@ Her frames in `ascii/girl.json` are made from pictures of the 3D avatar by `tool
 - **Drag** her anywhere, **scroll** over her to resize, **click** her for a headpat (this also stops her reading).
 - **Shift + drag** turns the camera around her, **Ctrl + scroll** moves it closer or further.
 - **Right-click** her for settings. Changes show at once; double-click a slider for its default.
+- **She tells you when a chat is done** that you are not looking at (Claude desktop app on Windows): she waves and shows its name, and a click on her opens it. In another program she comes to the corner of the screen for it, not over a full-screen game. While she has news she stays put and catches the click, whatever "Mouse over her" says. "Tell me when a chat I am not looking at is done" on the Window page turns it off; the app's own banner has its switch in Claude's Settings → Notifications.
 - In the way? "Mouse over her" on the Window page has her **turn see-through** or **duck until only her eyes peek over the edge** while the mouse is on her, and clicks go to what is behind, also in the empty space around her. Hold **Ctrl** over her to click, drag or right-click her then.
 
 | Page | What you can change |
