@@ -234,6 +234,27 @@ function animate($: EngineInterface): void {
   void $.ui.blit({ requestId: shown.requestId, key: 'pal', cells }).catch(() => {}) // not on screen right now
 }
 
+/** Starts telling the window about this session, once someone can see it. A `claude -p` run draws nowhere and never gets here. */
+async function arrive($: EngineInterface): Promise<void> {
+  if (ownPath !== '') return
+  ownPath = statePath.replace(/\.json$/, `-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.json`)
+  moodSince = Date.now()
+  // The desktop app starts one of these per session, so there the window itself waves, once per run of the app.
+  if (isTerminal && pal === 'window') gesture = { name: 'wave', ts: moodSince }
+  await writeState($)
+  if (isTerminal) {
+    if (pal === 'window') launchWindow($)
+    $.clock.every(FRAME_MS, () => animate($))
+  } else if ((await $.store.get('hidden').catch(() => undefined)) !== true) launchWindow($)
+  $.clock.every(1000, () => {
+    if (!isTerminal) void watchWindow($)
+    const lasted = Date.now() - moodSince
+    if (mood === 'speaking' && lasted > SPEAK_MS) setMood($, between())
+    if (mood === 'working' && lasted > LONG_MS) setMood($, 'waiting')
+    if (mood !== 'idle' && Date.now() - writtenAt > ALIVE_MS) void writeState($)
+  })
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     isTerminal = e.surface === 'terminal'
@@ -247,24 +268,15 @@ export const register: Register = on => {
     await $.command.register({ name: 'companion', description: 'Open the pane-pal avatar. In a terminal: creature, girl, girl through, window or off' })
     const env = await $.process.hookEnv()
     statePath = `${env.CLAUDE_PLUGIN_DATA}/state.json`
-    if (ownPath === '') ownPath = statePath.replace(/\.json$/, `-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}.json`)
-    mood = 'idle'
-    moodSince = Date.now()
-    // The desktop app starts one of these per session, so there the window itself waves, once per run of the app.
-    if (isTerminal && pal === 'window') gesture = { name: 'wave', ts: moodSince }
-    await writeState($)
-    if (isTerminal) {
-      if (pal === 'window') launchWindow($)
-      $.clock.every(FRAME_MS, () => animate($))
-    } else if ((await $.store.get('hidden').catch(() => undefined)) !== true) launchWindow($)
-    $.clock.every(1000, () => {
-      if (!isTerminal) void watchWindow($)
-      const lasted = Date.now() - moodSince
-      if (mood === 'speaking' && lasted > SPEAK_MS) setMood($, between())
-      if (mood === 'working' && lasted > LONG_MS) setMood($, 'waiting')
-      if (mood !== 'idle' && Date.now() - writtenAt > ALIVE_MS) void writeState($)
-    })
+    if (e.surface !== null || (await $.session.surfaces()).length > 0) await arrive($)
     return started
+  })
+
+  // The desktop app may join only after the start.
+  on('session.attach', async ($, e, next) => {
+    const joined = await next(e)
+    if (statePath !== '') await arrive($)
+    return joined
   })
 
   on('command.run', { command: 'companion' }, async ($, e) => {
@@ -420,7 +432,7 @@ export const register: Register = on => {
       return done
     }
     isTurn = false
-    if (e.reason === 'answer' && e.answer.trim() !== '') {
+    if (ownPath !== '' && e.reason === 'answer' && e.answer.trim() !== '') {
       void handOver($, e.answer)
       return done
     }

@@ -135,6 +135,9 @@ export function backgroundCss(settings) {
   return 'radial-gradient(circle at 50% 25%, #1d2230 0%, #111318 72%)';
 }
 
+const FPS = 60; // at most, however fast the screen is
+const CALM_FPS = 30;
+
 export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect, onSleepChange, onAnimationChange, onInteraction } = {}) {
   const settings = { ...DEFAULT_SETTINGS };
 
@@ -414,6 +417,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
   let elapsed = 0;
   let frames = 0;
   let fpsAccum = 0;
+  let drawnAt = 0; // when the last picture was due
 
   function resize() {
     if (disposed || !container) return;
@@ -1662,9 +1666,18 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       .addScaledVector(tmpCamUp, gazeY * 0.55);
   }
 
-  function animate() {
+  /** Nothing quick going on: she only breathes, blinks or sleeps. */
+  function isCalm() {
+    return agentState === 'idle' && !reactionExpr && !activeGesture && !currentAction && !idleAction && !lipTarget.active;
+  }
+
+  function animate(now = performance.now()) {
     if (disposed) return;
     rafId = requestAnimationFrame(animate);
+    // A fast screen asks for far more pictures than she needs, and each one costs the same.
+    const step = 1000 / (isCalm() ? CALM_FPS : FPS);
+    if (now - drawnAt < step - 1) return;
+    drawnAt = Math.max(drawnAt + step, now - step);
     const dt = Math.min(clock.getDelta(), 0.1);
     elapsed += dt;
 
