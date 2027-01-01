@@ -48,10 +48,7 @@ window.look = engine.lookAt;
 /** main.py calls this when the mouse comes over her and when it leaves. */
 window.avoid = how => {
   avoiding = how;
-  if (how === 'peek') {
-    engine.wake();
-    engine.lookAt(0, 0.2);
-  }
+  if (how === 'peek') engine.wake();
   pose();
   arrange();
 };
