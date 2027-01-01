@@ -601,6 +601,7 @@ class Placer(threading.Thread):
         self.avoiding = ""  # the hover setting while the mouse is over her
         self.through = False  # the mouse reaches what is behind her window
         self.shape = []  # see Api.shape
+        self.looked = None  # where the mouse was when her eyes were last told
         self.ctrl_since = None
         self.greeting = 0  # when she last waved hello, in ms
 
@@ -763,6 +764,12 @@ class Placer(threading.Thread):
         if want != self.avoiding:
             self.avoiding = want
             self.window.run_js(f"window.avoid?.({json.dumps(want)})")
+        # Her page no longer hears of the mouse then, so her eyes are told where it is. Ducked she looks straight ahead.
+        inside = r.left <= p.x < r.right and r.top <= p.y < r.bottom
+        if through and want != "peek" and inside and (p.x, p.y) != self.looked and self.settings["look_at_cursor"]:
+            self.looked = p.x, p.y
+            x, y = 2 * (p.x - r.left) / (r.right - r.left) - 1, 1 - 2 * (p.y - r.top) / (r.bottom - r.top)
+            self.window.run_js(f"window.look?.({x:.3f},{y:.3f})")
 
     def step(self, slow):
         if slow:
