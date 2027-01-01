@@ -42,7 +42,7 @@ function arrange() {
   stage.style.transform = avoiding === 'peek' ? `translateY(${(1 - engine.eyeLine()) * 100}%)` : '';
 }
 
-/** main.py calls this while the mouse passes through the empty space around her. */
+/** main.py calls this while the mouse is where this page does not hear of it: outside, or in the empty space around her. */
 window.look = engine.lookAt;
 
 /** main.py calls this when the mouse comes over her and when it leaves. */

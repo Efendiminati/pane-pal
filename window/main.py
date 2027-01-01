@@ -601,7 +601,7 @@ class Placer(threading.Thread):
         self.avoiding = ""  # the hover setting while the mouse is over her
         self.through = False  # the mouse reaches what is behind her window
         self.shape = []  # see Api.shape
-        self.looked = None  # where the mouse was when her eyes were last told
+        self.looked, self.looked_at = None, 0  # where the mouse was when her eyes were last told, and when
         self.ctrl_since = None
         self.greeting = 0  # when she last waved hello, in ms
 
@@ -763,13 +763,25 @@ class Placer(threading.Thread):
         want = mode if over else ""
         if want != self.avoiding:
             self.avoiding = want
-            self.window.run_js(f"window.avoid?.({json.dumps(want)})")
-        # Her page no longer hears of the mouse then, so her eyes are told where it is. Ducked she looks straight ahead.
+            self.tell(f"window.avoid?.({json.dumps(want)})")
         inside = r.left <= p.x < r.right and r.top <= p.y < r.bottom
-        if through and want != "peek" and inside and (p.x, p.y) != self.looked and self.settings["look_at_cursor"]:
-            self.looked = p.x, p.y
-            x, y = 2 * (p.x - r.left) / (r.right - r.left) - 1, 1 - 2 * (p.y - r.top) / (r.bottom - r.top)
-            self.window.run_js(f"window.look?.({x:.3f},{y:.3f})")
+        if want != "peek" and (through or not inside):  # ducked she looks straight ahead
+            self.look(p, r, now)
+
+    def tell(self, call):
+        try:
+            self.window.run_js(call)
+        except Exception:
+            pass  # her window is closing
+
+    def look(self, p, r, now):
+        """Tells her eyes where the mouse is while her page cannot hear of it: anywhere on the screen."""
+        if (p.x, p.y) == self.looked or now - self.looked_at < 1 / 15 or not self.settings["look_at_cursor"]:
+            return
+        self.looked, self.looked_at = (p.x, p.y), now
+        x, y = 2 * (p.x - r.left) / (r.right - r.left) - 1, 1 - 2 * (p.y - r.top) / (r.bottom - r.top)
+        far = max(1, math.hypot(x, y) / 1.2)  # as far as her eyes turn, still in the right direction
+        self.tell(f"window.look?.({x / far:.3f},{y / far:.3f})")
 
     def step(self, slow):
         if slow:
@@ -802,7 +814,8 @@ class Placer(threading.Thread):
         if (r.left, r.top, r.right, r.bottom) != (x, y, x + w, y + h):
             user32.SetWindowPos(self.hwnd, None, x, y, w, h, 0x4 | SWP_NOACTIVATE)
         self.stack(claude)
-        self.avoid()
+        if self.window.events.loaded.is_set():  # telling her page anything waits for it
+            self.avoid()
         return True
 
     def run(self):
