@@ -2,7 +2,7 @@
 import { createVrmEngine } from './vrm-engine.js';
 import { createReplies, follow } from './chats.js';
 import { firstTwo, gestureOf, moodOf, shortVersion } from './mood.js';
-import { createSpeaker } from './speech.js';
+import { cleanText, createSpeaker, laughsIn } from './speech.js';
 
 const canvas = document.getElementById('c');
 const stage = document.getElementById('stage');
@@ -143,7 +143,8 @@ function feel({ emotion, intensity = 1 }) {
 
 function answer(text, found) {
   feel(found);
-  const gesture = gestureOf(text, found.emotion);
+  // Read aloud, she laughs when she gets to it: see say() in speech.js.
+  const gesture = gestureOf(text, found.emotion) ?? (!settings.speak && laughsIn(cleanText(text)) ? 'laugh' : null);
   if (gesture) engine.cueGesture(gesture);
 }
 

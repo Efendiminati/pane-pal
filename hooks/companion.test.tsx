@@ -4,6 +4,8 @@ import { expect, test } from 'claude-code/testing'
 import { createReplies, follow } from '../viewer-src/chats.js'
 // @ts-ignore plain JavaScript, no types
 import { gestureOf, moodOf } from '../viewer-src/mood.js'
+// @ts-ignore plain JavaScript, no types
+import { spokenParts } from '../viewer-src/speech.js'
 
 declare const setTimeout: (run: (value?: unknown) => void, ms: number) => unknown
 
@@ -491,4 +493,13 @@ test('she follows the chat whose turn began last until it is done, and drops one
   expect(follow([a, b], 60_700).state).toBe('working')
   expect(follow([a, b], 100_000).state).toBe('idle')
   expect(follow([], 1000).state).toBe('idle')
+})
+
+test('she laughs at a lol instead of reading it', () => {
+  const said = (text: string) => spokenParts(text).map((p: { say: string; laugh?: boolean }) => (p.laugh ? `*${p.say}*` : p.say))
+  expect(said("save that yes for tomorrow lol, it's still Friday. Bye!")).toEqual(['save that yes for tomorrow', '*Hahaha!*', "it's still Friday.", 'Bye!'])
+  expect(said('LMAOO that broke')).toEqual(['*Hahahahaha!*', 'that broke'])
+  expect(said('bitti ahahaha. olmuş 😂')).toEqual(['bitti', '*Hahaha!*', 'olmuş', '*Hahaha!*'])
+  for (const plain of ['she says "lol" out loud', 'Lola and the lollipop', 'she had a chat']) expect(said(plain)).toEqual([plain])
+  expect(said('lol')).toEqual(['*Hahaha!*'])
 })

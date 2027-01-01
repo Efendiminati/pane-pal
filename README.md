@@ -23,6 +23,7 @@ A little 3D anime companion for [Claude Code](https://code.claude.com). She sits
 | compacting the conversation | squeezes a big ball of paper until it is tiny |
 | done with a reply | reads the reply aloud (or just talks for a few seconds with reading off) |
 | asking for an approval or an answer | listens: leans in, hands together, a small smile |
+| writing lol, lmao or haha | laughs out loud instead of reading the word |
 | giving good news | cheers |
 | apologizing | bows |
 | idle | gets a bored, half-lidded face |

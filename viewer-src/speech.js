@@ -30,6 +30,25 @@ export function sentences(text) {
   return text.split(/(?<=[.!?…])\s+|\n+/).map(s => s.trim()).filter(s => /[\p{L}\p{N}]/u.test(s));
 }
 
+// A written laugh, but not one that is quoted: "lol" is a word there.
+const LAUGH = /(?<![\p{L}\p{N}"'“‘/-])(?:lo+l|lmf?ao+|rofl|a?(?:ha){2,}h?)(?![\p{L}\p{N}"'”’/-])|[😂🤣]+/giu;
+
+export const laughsIn = text => text.search(LAUGH) >= 0;
+
+/** What she says one after the other. A laugh is a part of its own, spelled so that a voice laughs it. */
+export function spokenParts(text) {
+  const parts = [];
+  let from = 0;
+  const words = piece => parts.push(...sentences(piece.replace(/^[\s,;:.!?…)]+/, '').replace(/[\s,;:(]+$/, '')).map(say => ({ say })));
+  for (const hit of text.matchAll(LAUGH)) {
+    words(text.slice(from, hit.index));
+    parts.push({ say: /^(?:lm|rofl|🤣|(?:a?ha){4})/iu.test(hit[0]) ? 'Hahahahaha!' : 'Hahaha!', laugh: true });
+    from = hit.index + hit[0].length;
+  }
+  words(text.slice(from));
+  return parts;
+}
+
 export function createSpeaker({ engine, api, settings, onDone }) {
   let run = 0; // a newer reply or stop() makes older runs give up
   let audio = null;
@@ -138,15 +157,20 @@ export function createSpeaker({ engine, api, settings, onDone }) {
     stop();
     const mine = run;
     api().note('');
-    const parts = sentences(cleanText(raw, settings().strip_code));
+    const text = cleanText(raw, settings().strip_code);
+    const parts = spokenParts(text);
+    // A laugh alone has no language: it takes the reply's, so that the voice stays the same.
+    const languageAt = i => languageFor(parts[i].laugh ? text : parts[i].say);
     const made = settings().azelma || settings().local || settings().online; // audio from Python instead of an installed voice
-    const fetchPart = i => (made && i < parts.length ? api().tts(parts[i], languageFor(parts[i])) : Promise.resolve(''));
+    const fetchPart = i => (made && i < parts.length ? api().tts(parts[i].say, languageAt(i)) : Promise.resolve(''));
     let next = fetchPart(0);
     for (let i = 0; i < parts.length && mine === run; i++) {
       const sound = await next;
       if (mine !== run) return;
       next = fetchPart(i + 1);
-      await within(parts[i], sound ? sayAudio(sound) : sayInstalled(parts[i], languageFor(parts[i])));
+      const { say: words, laugh } = parts[i];
+      if (laugh) engine.cueGesture('laugh');
+      await within(words, sound ? sayAudio(sound) : sayInstalled(words, languageAt(i)));
     }
     if (mine === run) { stopCurrent = null; onDone(); }
   }

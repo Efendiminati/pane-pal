@@ -8,15 +8,15 @@ import { createAsciiView } from './ascii-view.js';
 import { createBlush, createEyebags } from './face-patches.js';
 import { createProps, handout, squeeze } from './props.js';
 
-export const GESTURE_PRESETS = ['wave', 'bye', 'nod', 'perk', 'shake', 'shrug', 'startle', 'slump', 'bow', 'cheer', 'raise', 'ask', 'thumbs'];
-const GESTURE_MS = { raise: 3000, ask: 3300, thumbs: 2600, wave: 2900, bye: 2800, nod: 1400, perk: 1700, shake: 1500, shrug: 2000, startle: 1500, slump: 3000, bow: 2100, cheer: 2200 };
+export const GESTURE_PRESETS = ['wave', 'bye', 'nod', 'perk', 'shake', 'shrug', 'startle', 'slump', 'bow', 'cheer', 'raise', 'ask', 'thumbs', 'laugh'];
+const GESTURE_MS = { laugh: 1900, raise: 3000, ask: 3300, thumbs: 2600, wave: 2900, bye: 2800, nod: 1400, perk: 1700, shake: 1500, shrug: 2000, startle: 1500, slump: 3000, bow: 2100, cheer: 2200 };
 // The face that goes with a state or a gesture: which one, and how much of it
 const STATE_FACES = {
   thinking: ['relaxed', 0.25], planning: ['relaxed', 0.3], reading: ['relaxed', 0.12], searching: ['surprised', 0.18],
   working: ['surprised', 0.16], waiting: ['sad', 0.3], delegating: ['happy', 0.28], compacting: ['angry', 0.4],
 };
 const GESTURE_FACES = {
-  raise: ['surprised', 0.3], ask: ['surprised', 0.22], thumbs: ['happy', 0.7], cheer: ['happy', 0.7],
+  raise: ['surprised', 0.3], ask: ['surprised', 0.22], thumbs: ['happy', 0.7], cheer: ['happy', 0.7], laugh: ['happy', 0.95],
   wave: ['happy', 0.6], bye: ['happy', 0.55], perk: ['surprised', 0.5], shrug: ['sad', 0.4], startle: ['surprised', 0.9], slump: ['sad', 0.85],
 };
 
@@ -94,6 +94,7 @@ export const DEFAULT_SETTINGS = {
   anim_shake: true,
   anim_bow: true,
   anim_cheer: true,
+  anim_laugh: true,
   anim_glance: true,
   anim_look_around: true,
   anim_tilt: true,
@@ -1516,6 +1517,17 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
           P.spineX += -0.05 * env;
           P.headX += (-0.06 - 0.05 * hop) * env;
           P.neckZ += Math.sin(gElapsed / 250) * 0.05 * env;
+        } else if (g === 'laugh') {
+          // A loose fist by her mouth, the other arm on her belly, and her shoulders shake in the rhythm of her "hahaha"
+          const shake = Math.max(0, Math.sin((gElapsed / 1000) * 27)) * env;
+          arm('r', env, { out: 1.1, fwd: 0.46, inward: 0.62, bend: 2.3, hand: -0.25, curl: 0.6 });
+          arm('l', env, { out: 1.28, fwd: 0.18, inward: 0.8, bend: 1.5, curl: 0.4 });
+          P.lShZ += 0.07 * shake;
+          P.rShZ -= 0.07 * shake;
+          P.spineX += (0.07 + 0.025 * shake) * env;
+          P.headX += (-0.1 + 0.04 * shake) * env;
+          P.neckZ += 0.08 * env;
+          P.hipUp += 0.006 * shake;
         } else if (g === 'raise') {
           // An OK is needed: a finger up like in class, her other arm under the elbow, and little hops until someone looks
           const age = gElapsed / 1000;
