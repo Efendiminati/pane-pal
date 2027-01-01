@@ -336,18 +336,57 @@ test('she hears when a chat of the desktop app is done, not when it was stopped 
   const settled = () => new Promise(r => setTimeout(r, 20))
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  expect([last().chat, last().finished]).toEqual(['local_1', 0])
+  expect([last().chat, last().news]).toEqual(['local_1', null])
   await $.turn.complete({ ...turn, reason: 'aborted', isAborted: true })
   await settled()
-  expect(last().finished).toBe(0)
+  expect(last().news).toBe(null)
   await $.turn.start({ text: 'look', turnId: 'a1', agentId: 'a' })
   await $.turn.complete({ ...turn, reason: 'answer', answer: 'They are at it.' })
   await settled()
-  expect(last().finished).toBe(0)
+  expect(last().news).toBe(null)
   await $.turn.complete({ ...turn, turnId: 'a1', agentId: 'a', reason: 'answer', answer: 'found' })
   await $.turn.complete({ ...turn, reason: 'answer', answer: 'All done.' })
   await settled()
-  expect(last().finished > 0).toBe(true)
+  expect(last().news.kind).toBe('done')
+})
+
+test('she hears that a chat waits for an OK or an answer, until it got one', async ($, on) => {
+  const writes: string[] = []
+  const launches: string[][] = []
+  const settled = () => new Promise(r => setTimeout(r, 20))
+  const news = async () => { await settled(); return JSON.parse(writes.at(-1)!).news?.kind ?? null }
+  on('command.register', () => ({ value: { command: 'companion' } }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+  on('process.spawn', async function* (_, e) { launches.push(e.argv.slice(3)); return { value: { code: 0, signal: null } } })
+  on('store.get', (_, e) => ({ value: e.key === 'hidden' ? true : undefined }))
+  on('env.get', () => ({ value: 'local_1' }))
+  on('fs.write', (_, e) => { writes.push(e.text); return { value: undefined } })
+  on('clock.every', () => ({ value: undefined }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.state', (_, e) => ({ status: e.status }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('tool.call', async (_, e) => {
+    if (e.tool === 'AskUserQuestion') {
+      await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' }) // the app shows questions the way it shows approvals
+      expect(await news()).toBe('question')
+      await $.session.state({ status: 'busy' })
+    }
+    return { result: 'ok' }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
+  expect(await news()).toBe('permission')
+  await $.session.state({ status: 'busy' })
+  expect(await news()).toBe(null)
+  await $.session.state({ status: 'waiting', waitingFor: 'input needed' })
+  expect(await news()).toBe('question')
+  await $.session.state({ status: 'busy' })
+  await $.tool.call({ tool: 'AskUserQuestion', questions: [] } as any)
+  expect(await news()).toBe(null)
+  await $.turn.complete({ durationMs: 5, isAborted: false, turnId: 't1', answer: '', reason: 'answer' })
+  await $.session.state({ status: 'idle' })
+  expect(await news()).toBe('done')
+  expect(launches.map(l => l[2])).toEqual(['permission', 'question', 'question', 'done'])
 })
 
 for (const isHidden of [true, false]) {
@@ -365,7 +404,7 @@ for (const isHidden of [true, false]) {
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     await $.turn.complete({ durationMs: 5, isAborted: false, turnId: 't1', answer: '', reason: 'answer' })
     await new Promise(r => setTimeout(r, 20))
-    expect(launches).toEqual(isHidden ? [['notice', 'local_1']] : [[]])
+    expect(launches).toEqual(isHidden ? [['notice', 'local_1', 'done']] : [[]])
   })
 }
 
