@@ -6,6 +6,7 @@ the page reads them through state() below.
 Settings live next to it in window.json, uploaded avatars and animations in models/ and animations/.
 One window per machine: a second launch exits at once, unless its files are newer. Then it takes over.
 """
+import array
 import base64
 import ctypes
 import glob
@@ -397,6 +398,7 @@ class Azelma:
     def __init__(self):
         self.lock = threading.Lock()
         self.started = {}  # language: (process, when)
+        self.laughs = 0  # the big ones so far: they take turns
 
     @staticmethod
     def program():
@@ -437,6 +439,23 @@ class Azelma:
 
     def say(self, text, lang, pitch):
         """WAV bytes. A higher pitch plays them faster, which the page undoes: see sayAudio in speech.js."""
+        return self.pack(*self.speak(text, lang), pitch)
+
+    def laugh(self, before, big, after, lang, pitch):
+        """The words around a laugh and the laugh itself as one take: WAV bytes and the second at which she laughs."""
+        # A comma keeps her voice up: a full stop would close the sentence before the laugh.
+        spoken = [self.speak(text, lang) if text else None
+                  for text in (before + "," if before[-1:].isalnum() else before, after)]
+        file, resume = LAUGHS[0] if not big else LAUGHS[1 + self.laughs % 2]
+        self.laughs += big
+        with wave.open(os.path.join(HERE, "laughs", file)) as found:
+            rate, sound = found.getframerate(), samples(found)
+        before, after = (trimmed(part[1], rate) if part and part[0] == rate else array.array("h") for part in spoken)
+        sound, at = joined(before, sound, after, round(resume * rate), rate)
+        return self.pack(rate, sound, pitch), at / rate / 2 ** (pitch / 12)
+
+    def speak(self, text, lang):
+        """(samples per second, samples)"""
         self.prepare(lang)
         fields = {"text": lower_turkish(text)} if lang == "tr" else {"text": text, "voice_url": "azelma"}
         edge = secrets.token_hex(16)
@@ -445,18 +464,56 @@ class Azelma:
         request = urllib.request.Request(f"http://127.0.0.1:{self.SERVERS[lang][0]}/tts", body.encode(),
                                          {"Content-Type": f"multipart/form-data; boundary={edge}"})
         with urllib.request.urlopen(request, timeout=60) as answer, wave.open(io.BytesIO(answer.read())) as spoken:
-            shape, sound = spoken.getparams(), spoken.readframes(spoken.getnframes())
+            return spoken.getframerate(), samples(spoken)
+
+    @staticmethod
+    def pack(rate, sound, pitch):
         out = io.BytesIO()
         with wave.open(out, "wb") as final:
-            final.setnchannels(shape.nchannels)
-            final.setsampwidth(shape.sampwidth)
-            final.setframerate(round(shape.framerate * 2 ** (pitch / 12)))
-            final.writeframes(sound)
+            final.setnchannels(1)
+            final.setsampwidth(2)
+            final.setframerate(round(rate * 2 ** (pitch / 12)))
+            final.writeframes(sound.tobytes())
         return out.getvalue()
 
     def close(self):
         for process, _ in self.started.values():
             process.kill()
+
+
+# Her laughs in window/laughs (made with Chatterbox Turbo from a sample of azelma), and the second from which she may speak again: what is left is her catching her breath.
+LAUGHS = [("1.wav", 0.81), ("2.wav", 1.41), ("3.wav", 1.45)]
+
+
+def samples(wav):
+    return array.array("h", wav.readframes(wav.getnframes()))
+
+
+def trimmed(sound, rate):
+    """The sound without the silence around it, with soft edges so that no cut is heard."""
+    step, peak = rate // 100, max(map(abs, sound), default=0)
+    loud = [i for i in range(0, len(sound), step) if max(map(abs, sound[i:i + step])) > peak * 0.02]
+    if not loud:
+        return array.array("h")
+    sound = sound[max(0, loud[0] - 2 * step):loud[-1] + 6 * step]
+    for i in range(min(2 * step, len(sound) // 2)):
+        sound[i] = int(sound[i] * i / (2 * step))
+    for i in range(min(5 * step, len(sound) // 2)):
+        sound[-1 - i] = int(sound[-1 - i] * i / (5 * step))
+    return sound
+
+
+def joined(before, laugh, after, resume, rate):
+    """One sound in which the laugh's breath starts under the last word and its end runs out under the next one."""
+    start = max(0, len(before) - rate * 12 // 100)
+    after_at = start + resume + rate // 10
+    spoken = max(map(abs, before or after), default=0)
+    gain = min(1.6, max(0.5, 0.9 * spoken / max(map(abs, laugh)))) if spoken else 1
+    out = array.array("i", bytes(4 * max(start + len(laugh), after_at + len(after) if after else 0)))
+    for at, part, loud in ((0, before, 1), (start, laugh, gain), (after_at, after, 1)):
+        for i, value in enumerate(part, at):
+            out[i] += int(value * loud)
+    return array.array("h", (max(-32768, min(32767, value)) for value in out)), start
 
 
 def lower_turkish(text):
@@ -1139,6 +1196,12 @@ class Api:
         except Exception as err:
             self._note = f"Online voice failed: {err}"[:200]
             return ""
+
+    def laugh(self, before, big, after, lang):
+        """One take of her laughing between two bits of speech, for azelma only: {sound, at}, or None."""
+        made = self._settings["azelma"] and self._try(
+            "Azelma", lambda: self._azelma.laugh(before, big, after, lang, self._settings["pitch"]))
+        return {"sound": base64.b64encode(made[0]).decode(), "at": made[1]} if made else None
 
     def open_settings(self):
         if self._panel:

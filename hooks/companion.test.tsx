@@ -5,7 +5,7 @@ import { createReplies, follow } from '../viewer-src/chats.js'
 // @ts-ignore plain JavaScript, no types
 import { gestureOf, moodOf } from '../viewer-src/mood.js'
 // @ts-ignore plain JavaScript, no types
-import { spokenParts } from '../viewer-src/speech.js'
+import { spokenParts, withLaughs } from '../viewer-src/speech.js'
 
 declare const setTimeout: (run: (value?: unknown) => void, ms: number) => unknown
 
@@ -502,4 +502,7 @@ test('she laughs at a lol instead of reading it', () => {
   expect(said('bitti ahahaha. olmuş 😂')).toEqual(['bitti', '*Hahaha!*', 'olmuş', '*Hahaha!*'])
   for (const plain of ['she says "lol" out loud', 'Lola and the lollipop', 'she had a chat']) expect(said(plain)).toEqual([plain])
   expect(said('lol')).toEqual(['*Hahaha!*'])
+  // azelma laughs in one take with the words on both sides
+  const takes = (text: string) => withLaughs(spokenParts(text)).map((l: { say?: string; around?: ({ say: string } | null)[] }) => l.around?.map(p => p?.say ?? null) ?? l.say)
+  expect(takes('One. Two lol three. Four lmao 😂')).toEqual(['One.', ['Two', 'Hahaha!', 'three.'], ['Four', 'Hahahahaha!', null], [null, 'Hahaha!', null]])
 })
