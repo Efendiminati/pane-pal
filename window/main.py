@@ -506,7 +506,7 @@ def trimmed(sound, rate):
 def joined(before, laugh, after, resume, rate):
     """One sound in which the laugh's breath starts under the last word and she waits a moment after it."""
     start = max(0, len(before) - rate * 12 // 100)
-    after_at = start + resume + rate // 2  # half a second to get over it
+    after_at = start + resume + rate * 8 // 10  # 0.8 seconds to get over it
     spoken = max(map(abs, before or after), default=0)
     gain = min(1.6, max(0.5, 0.9 * spoken / max(map(abs, laugh)))) if spoken else 1
     out = array.array("i", bytes(4 * max(start + len(laugh), after_at + len(after) if after else 0)))
