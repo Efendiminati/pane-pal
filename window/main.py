@@ -765,7 +765,7 @@ class Placer(threading.Thread):
             self.avoiding = want
             self.tell(f"window.avoid?.({json.dumps(want)})")
         inside = r.left <= p.x < r.right and r.top <= p.y < r.bottom
-        if want != "peek" and (through or not inside):  # ducked she looks straight ahead
+        if through or not inside:
             self.look(p, r, now)
 
     def tell(self, call):
@@ -780,6 +780,8 @@ class Placer(threading.Thread):
             return
         self.looked, self.looked_at = (p.x, p.y), now
         x, y = 2 * (p.x - r.left) / (r.right - r.left) - 1, 1 - 2 * (p.y - r.top) / (r.bottom - r.top)
+        if self.avoiding == "peek":
+            y += 1  # ducked, her eyes are at the bottom
         far = max(1, math.hypot(x, y) / 1.2)  # as far as her eyes turn, still in the right direction
         self.tell(f"window.look?.({x / far:.3f},{y / far:.3f})")
 
