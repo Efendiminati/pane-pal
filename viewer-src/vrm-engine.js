@@ -7,6 +7,7 @@ import { createAvatarVfx, createSnoreSynth } from './avatar-vfx.js';
 import { createAsciiView } from './ascii-view.js';
 import { createBlush, createEyebags } from './face-patches.js';
 import { createProps, handout, squeeze } from './props.js';
+import { fitHair } from './hair-colliders.js';
 
 export const GESTURE_PRESETS = ['wave', 'bye', 'nod', 'perk', 'shake', 'shrug', 'startle', 'slump', 'bow', 'cheer', 'raise', 'ask', 'thumbs', 'laugh'];
 const GESTURE_MS = { laugh: 1900, raise: 3000, ask: 3300, thumbs: 2600, wave: 2900, bye: 2800, nod: 1400, perk: 1700, shake: 1500, shrug: 2000, startle: 1500, slump: 3000, bow: 2100, cheer: 2200 };
@@ -641,7 +642,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     return found;
   }
 
-  function mountGltf(gltf, label, found) {
+  function mountGltf(gltf, label, found, bundled) {
     const vrm = gltf.userData.vrm;
     if (!vrm) throw new Error('File is not a valid VRM');
 
@@ -664,6 +665,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     scene.add(vrm.scene);
     currentVrm = vrm;
     stopAnimation();
+    if (bundled) fitHair(vrm);
     mixer = new THREE.AnimationMixer(vrm.scene);
     mixer.addEventListener('finished', () => {
       currentAction = null;
@@ -690,13 +692,13 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
     return { title, ver };
   }
 
-  async function loadUrl(url, label = 'avatar.vrm') {
+  async function loadUrl(url, label = 'avatar.vrm', { bundled = false } = {}) {
     onStatus?.('loading', `Loading ${label}...`);
     try {
       const gltf = await loader.loadAsync(url);
       const found = await findSpares(gltf);
       if (disposed) return null;
-      return mountGltf(gltf, label, found);
+      return mountGltf(gltf, label, found, bundled);
     } catch (err) {
       console.error('[hermes-avatar] VRM load error:', err);
       onStatus?.('error', `Load failed: ${err.message}`);
@@ -1149,8 +1151,8 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       } else if (a.name === 'hips') {
         // Hands on her hips, turning from one side to the other
         const turn = Math.sin(a.age * 2.1);
-        arm('lr', wIdle, { out: 0.85, fwd: 0.1, inward: -0.1, lift: -1.25, bend: 0.85, curl: 0.5 });
-        P.spineY += turn * 0.14 * s * wIdle;
+        arm('lr', wIdle, { out: 0.83, fwd: -0.67, inward: 0.61, bend: 1.12, twist: 0.22, hand: -0.67, curl: 0.3 });
+        P.hipY += turn * 0.14 * s * wIdle; // from her hips, so her hands stay on them
         P.hipX += turn * 0.014 * s * wIdle;
         P.hipZ += turn * 0.04 * s * wIdle;
         P.neckY -= turn * 0.08 * s * wIdle;
@@ -1158,7 +1160,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       } else if (a.name === 'lean') {
         // Comes closer to look at something, first from one side, then from the other
         const from = smooth01((a.age - 1.2) / 0.8) * 2 - 1;
-        arm('lr', wIdle, { out: 1.3, fwd: -0.28, inward: 0.25, bend: 0.5, curl: 0.5 });
+        arm('lr', wIdle, { out: 1.07, fwd: -0.23, inward: 0.41, bend: 0.37, lift: -0.15, twist: 0.09, hand: -0.27, curl: 0.5 });
         P.spineX += 0.2 * wIdle;
         P.chestX += 0.1 * wIdle;
         P.headX += -0.2 * wIdle;
@@ -1168,7 +1170,13 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       } else if (a.name === 'behind') {
         // Hands behind her back, rocking on her feet
         const rock = Math.sin(a.age * 3);
-        arm('lr', wIdle, { out: 1.2, fwd: -0.5, inward: 0.55, bend: 0.75, curl: 0.5 });
+        arm('lr', wIdle, { out: 1.01, fwd: -1.1, inward: 0.34, bend: 1.35, lift: -0.36, twist: -0.5, hand: 0.33, curl: 0.45 });
+        // Round her sides on the way there and back, nearly straight, not through her
+        const round = Math.sin(Math.PI * Math.min(1, wIdle));
+        for (const [h, sign] of [['l', -1], ['r', 1]]) {
+          P[`${h}UpZ`] -= 0.35 * sign * round;
+          P[`${h}LoY`] *= 1 - 0.8 * round;
+        }
         P.chestX += -0.04 * wIdle;
         P.spineX += rock * 0.03 * wIdle;
         P.hipUp += 0.007 * (1 + rock) * wIdle;
@@ -1295,10 +1303,10 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       P.neckY += look * 0.34 * hQ;
       P.headX += -0.02 * hQ;
       P.spineX += 0.05 * hQ;
-      P.spineY += look * 0.1 * hQ;
+      P.hipY += look * 0.1 * hQ;
       P.spineZ += look * 0.02 * hQ;
       arm('r', wQ, { out: 0.02, fwd: 0.1, inward: 0.5, bend: 2.2, lift: 0.7, hand: 0.35, curl: 0.06 });
-      arm('l', wQ, { out: 0.85, fwd: 0.1, inward: -0.1, lift: -1.25, bend: 0.85, curl: 0.5 });
+      arm('l', wQ, { out: 0.83, fwd: -0.67, inward: 0.61, bend: 1.12, twist: 0.22, hand: -0.67, curl: 0.3 });
     }
 
     // Planning: writes on a clipboard, then looks up for the next step
@@ -1450,12 +1458,15 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
       S.chestX = sb * 0.034;
       S.lShZ = -0.05 + sb * 0.022;
       S.rShZ = 0.05 - sb * 0.022;
-      S.lUpZ = -1.36 * armsOn;
-      S.rUpZ = 1.36 * armsOn;
-      S.lLoY = 0.12 * L_ELBOW * armsOn;
-      S.rLoY = 0.12 * R_ELBOW * armsOn;
-      S.lHandZ = -0.12 * armsOn;
-      S.rHandZ = 0.12 * armsOn;
+      for (const [h, sign] of [['l', -1], ['r', 1]]) { // her hands beside her, on her shorts
+        S[`${h}UpZ`] = 1.23 * sign * armsOn;
+        S[`${h}UpX`] = 0.06 * ARM_FWD * armsOn;
+        S[`${h}UpY`] = -0.17 * sign * armsOn;
+        S[`${h}LoY`] = 0.18 * sign * armsOn;
+        S[`${h}LoZ`] = 0.08 * sign * armsOn;
+        S[`${h}LoX`] = -0.1 * armsOn;
+        S[`${h}HandZ`] = 0.34 * sign * armsOn;
+      }
       S.lCurl = 0.62;
       S.rCurl = 0.62;
       for (const key of POSE_KEYS) P[key] += (S[key] - P[key]) * sleepWeight;
@@ -1614,7 +1625,7 @@ export function createVrmEngine({ canvas, container, onStatus, onFps, onInspect,
           // Everything sinks, with one long breath out
           const age = gElapsed / 1000;
           const down = envelope(age, activeGesture.durationMs / 1000, 0.9, 0.7);
-          arm('lr', down, { out: 1.42, fwd: 0.16, bend: 0.1, curl: 0.35 });
+          arm('lr', down, { out: 0.99, inward: 0.08, bend: 0.48, lift: -0.34, twist: -0.64, hand: 0.25, curl: 0.35 });
           P.spineX += (0.17 + Math.sin(age * 2.2) * 0.02) * down;
           P.chestX += 0.08 * down;
           P.headX += 0.26 * down;

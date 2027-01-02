@@ -190,7 +190,7 @@ async function showModel() {
   if (loading || wanted === shownModel) return;
   loading = true;
   try {
-    await engine.loadUrl(...(BUNDLED[wanted] ?? [`${files}/models/${encodeURIComponent(wanted)}`, wanted]));
+    await engine.loadUrl(...(BUNDLED[wanted] ?? [`${files}/models/${encodeURIComponent(wanted)}`, wanted]), { bundled: wanted in BUNDLED });
     if (shownModel !== null && shownModel !== wanted) api().note('');
     shownModel = wanted;
   } catch (err) {
