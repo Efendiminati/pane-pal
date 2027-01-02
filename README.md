@@ -119,7 +119,7 @@ For better voices that stay on your computer, run `python -m pip install superto
 
 Azelma, a voice of Kyutai's [Pocket TTS](https://github.com/kyutai-labs/pocket-tts), speaks both languages on your computer too. Put the `pocket-tts` program on your PATH (with [Hermes Avatar](https://github.com/Efendiminati/hermes-avatar) installed, its copy is found) and turn on "Use azelma". Turkish comes from a [community model](https://huggingface.co/alperiox/pocket-tts-turkish). Each language runs as a small local server, on ports 8766 and 8767, that ends with her window; the first sentence waits a few seconds for it.
 
-In English she says and laughs a sentence in one breath if [Chatterbox](https://github.com/resemble-ai/chatterbox) Turbo is installed in `~/MoneyPrinterTurbo/.venv-chatterbox` and its model is already downloaded. It starts with her first English reply, needs about 45 seconds and 2 to 3 GB of graphics memory, and ends after half an hour of silence. Until it is ready, and in Turkish, a recorded laugh is blended into the sentence.
+In English she says and laughs a sentence in one breath if [Chatterbox](https://github.com/resemble-ai/chatterbox) Turbo is installed in `~/MoneyPrinterTurbo/.venv-chatterbox` and its model is already downloaded. It starts when she first laughs, needs about 45 seconds and up to 9 GB of memory, and ends after five minutes without a laugh. Until it is ready, and in Turkish, a recorded laugh is blended into the sentence.
 
 Microsoft's online voices are the other choice: run `python -m pip install edge-tts` and turn on "Use Microsoft online voices". This is off by default because it sends the text of each reply to Microsoft.
 
