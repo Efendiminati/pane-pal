@@ -1,6 +1,6 @@
 """Says a sentence with a laugh inside in one breath, in azelma's voice: Chatterbox Turbo behind a small local server.
 
-main.py starts it with the Python that has Chatterbox and its own process id, and it ends with main.py or after half an hour without work.
+main.py starts it with the Python that has Chatterbox and its own process id, and it ends with main.py or after five minutes without work.
 laughs/azelma.pt is her voice as Chatterbox hears it in a recording of azelma.
 """
 import ctypes
@@ -14,7 +14,7 @@ import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 8768
-IDLE = 30 * 60
+IDLE = 5 * 60  # it holds 9 GB
 LEVEL = 0.087  # how loud azelma's own speech is
 LAUGHS = {False: " [chuckle] ", True: "! [laugh] [laugh] [laugh] "}
 

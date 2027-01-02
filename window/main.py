@@ -440,12 +440,10 @@ class Azelma:
 
     def say(self, text, lang, pitch):
         """WAV bytes. A higher pitch plays them faster, which the page undoes: see sayAudio in speech.js."""
-        if lang == "en":
-            threading.Thread(target=self.laugher_ready, daemon=True).start()  # so that it is there when she laughs
         return self.pack(*self.speak(text, lang), pitch)
 
     def laugher_ready(self):
-        """Whether laugher.py can be asked. Starts it if Chatterbox is installed; that takes about half a minute."""
+        """Whether laugher.py can be asked. Starts it if Chatterbox is installed; that takes about half a minute and 9 GB, so only for a laugh."""
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{LAUGHER}/", timeout=1) as answer:
                 return answer.status == 200
